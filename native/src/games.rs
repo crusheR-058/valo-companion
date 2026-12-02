@@ -103,7 +103,7 @@ pub fn summary_row(g: &Game, i: usize, cx: &mut App) -> AnyElement {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{Session, game_of, session};
     use serde_json::json;
     #[test]
     fn session_counts_today_and_streak() {
