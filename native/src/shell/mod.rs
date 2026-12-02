@@ -35,6 +35,8 @@ impl Shell {
         crate::theme::apply(Some(window), cx);
         cx.set_global(NavRequest::default());
         cx.observe_global_in::<NavRequest>(window, |this, window, cx| {
+            // global_mut counts as a change and re-fires this observer, so only take when a request is waiting.
+            if cx.global::<NavRequest>().0.is_none() { return; }
             if let Some((page, arg)) = cx.global_mut::<NavRequest>().0.take() { this.go(page, arg, window, cx); }
         }).detach();
         let focus = cx.focus_handle();
