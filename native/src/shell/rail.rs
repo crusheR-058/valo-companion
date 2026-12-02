@@ -18,8 +18,8 @@ pub fn render(current: PageId, cx: &mut App) -> impl IntoElement {
     let mut col = v_flex().w(px(232.)).h_full().flex_none().bg(p.bg2).border_r_1().border_color(p.line).p(px(14.)).gap(px(14.))
         .child(h_flex().gap_2().items_center().px_1()
             .child(img("brand/kryptix-mark.png").size(px(26.)))
-            .child(div().font_weight(FontWeight::BOLD).text_size(px(15.)).child("KRYPTIX")))
-        .child(h_flex().id("search").gap_2().px_2().py_1p5().rounded(px(8.)).border_1().border_color(p.line).text_color(p.muted).text_sm()
+            .child(ui::title("KRYPTIX", px(22.)).text_color(p.text)))
+        .child(h_flex().id("search").gap_2().px_2().py_1p5().rounded(px(2.)).bg(p.bg).border_1().border_color(p.line).text_color(p.muted).text_sm()
             .cursor_pointer().hover(|s| s.bg(p.surface))
             .on_click(|_, window, cx| window.dispatch_action(Box::new(super::OpenPalette), cx))
             .child(svg().path("icons/k-players.svg").size(px(15.)).text_color(p.muted))
@@ -32,12 +32,14 @@ pub fn render(current: PageId, cx: &mut App) -> impl IntoElement {
         for it in items.iter() {
             let active = it.id == current;
             let id = it.id;
-            g = g.child(h_flex().id(it.label).gap_2().px_2().py(px(6.)).rounded(px(7.)).cursor_pointer().text_sm()
-                .when(active, |d| d.bg(p.surface2).border_l_2().border_color(p.accent).text_color(p.text))
+            g = g.child(h_flex().id(it.label).gap_2().px_2().py(px(6.)).cursor_pointer()
+                .font_family(ui::LABEL).font_weight(FontWeight::SEMIBOLD).text_size(px(13.))
+                .when(active, |d| d.bg(linear_gradient(90., linear_color_stop(p.accent.opacity(0.22), 0.), linear_color_stop(p.accent.opacity(0.), 1.)))
+                    .border_l(px(3.)).border_color(p.accent).text_color(p.text))
                 .when(!active, |d| d.text_color(p.muted).hover(|s| s.bg(p.surface).text_color(p.text)))
                 .on_click(move |_, _, cx| navigate(cx, id, None))
                 .child(svg().path(format!("icons/k-{}.svg", it.icon)).size(px(16.)).text_color(if active { p.accent } else { p.muted }))
-                .child(div().flex_1().child(it.label))
+                .child(div().flex_1().child(it.label.to_uppercase()))
                 .when(id == PageId::Live && in_match, |d| d.child(ui::dot(p.accent))));
         }
         links = links.child(g);
@@ -67,7 +69,7 @@ fn online_now(cx: &mut App) -> AnyElement {
                 "PREGAME" => "Selecting".into(),
                 _ => "Menus".into(),
             };
-            h_flex().id(("online", i)).gap_2().px_2().py_1().rounded(px(6.)).text_xs().cursor_pointer().hover(|s| s.bg(p.surface))
+            h_flex().id(("online", i)).gap_2().px_2().py_1().text_xs().cursor_pointer().hover(|s| s.bg(p.surface))
                 .on_click(|_, _, cx| navigate(cx, PageId::Friends, None))
                 .child(ui::dot(if busy { p.accent } else { p.win }))
                 .child(div().flex_1().text_color(p.text).truncate().child(name))
@@ -86,8 +88,8 @@ fn account(loop_state: Option<String>, cx: &mut App) -> AnyElement {
     let name = ov["session"]["game_name"].as_str().unwrap_or("").to_string();
     let card = s.loadout.ready().and_then(|l| l["Identity"]["PlayerCardID"].as_str().map(String::from));
     let url = card.map(|c| format!("https://media.valorant-api.com/playercards/{c}/smallart.png")).unwrap_or_default();
-    h_flex().gap_2().items_center().p_2().rounded(px(10.)).bg(p.surface).border_1().border_color(p.line)
-        .child(div().size(px(34.)).rounded(px(8.)).overflow_hidden().bg(p.surface2).child(ui::net_img(&url, px(34.), px(34.), cx)))
+    h_flex().gap_2().items_center().p_2().rounded(px(2.)).bg(p.surface).border_1().border_color(p.line)
+        .child(div().size(px(34.)).rounded(px(2.)).overflow_hidden().bg(p.surface2).child(ui::net_img(&url, px(34.), px(34.), cx)))
         .child(v_flex().flex_1().min_w_0()
             .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).truncate().child(name))
             .child(h_flex().gap_1().items_center().text_xs().text_color(p.muted)

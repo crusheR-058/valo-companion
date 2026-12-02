@@ -4,17 +4,58 @@ use gpui::{prelude::*, *};
 use gpui_component::{Sizable, button::{Button, ButtonVariants}, h_flex, v_flex};
 use std::rc::Rc;
 
-/// Page frame: title, optional subtitle and actions on the right. Add the body with `.child(...)`,
+/// Condensed display face for titles and big numbers (Bebas Neue, bundled, SIL OFL; registered in main).
+pub const HEAD: &str = "Bebas Neue";
+/// Tactical sans for labels, tags and the sidebar (ships with Windows 10/11).
+pub const LABEL: &str = "Bahnschrift";
+
+/// Big upper-case display text.
+pub fn title(text: impl Into<SharedString>, size: Pixels) -> Div {
+    div().font_family(HEAD).font_weight(FontWeight::NORMAL).text_size(size).line_height(size * 1.05).child(text.into().to_uppercase())
+}
+
+/// Page frame: red tick, upper-case title, optional subtitle and actions on the right. Add the body with `.child(...)`,
 /// and wrap the whole thing in `scroll(id, ...)` when it can grow taller than the window.
-pub fn page_col(title: impl Into<SharedString>, sub: Option<SharedString>, actions: Option<AnyElement>, cx: &App) -> Div {
+pub fn page_col(title_text: impl Into<SharedString>, sub: Option<SharedString>, actions: Option<AnyElement>, cx: &App) -> Div {
     let p = pal(cx);
     v_flex().p(px(28.)).gap(px(20.)).w_full().child(
         h_flex().justify_between().items_end().child(
             v_flex().gap_1()
-                .child(div().text_size(px(30.)).font_weight(FontWeight::SEMIBOLD).text_color(p.text).child(title.into()))
-                .children(sub.map(|s| div().text_sm().text_color(p.muted).child(s))),
+                .child(h_flex().gap_2().items_center()
+                    .child(div().w(px(4.)).h(px(30.)).bg(p.accent))
+                    .child(title(title_text, px(40.)).text_color(p.text)))
+                .children(sub.map(|s| div().pl(px(12.)).text_sm().text_color(p.muted).child(s))),
         ).children(actions),
     )
+}
+
+/// Full-bleed art behind a page: the image fades into the background from `side` ("left" keeps the left half clear).
+/// Put it as the first child of a `relative()` container; content after it sits on top.
+pub fn backdrop(url: &str, opacity: f32, cx: &mut App) -> AnyElement {
+    let p = pal(cx);
+    div().absolute().inset_0().overflow_hidden()
+        .child(div().absolute().inset_0().opacity(opacity).child(net_img_cover(url, cx)))
+        .child(div().absolute().inset_0().bg(linear_gradient(90., linear_color_stop(p.bg, 0.25), linear_color_stop(p.bg.opacity(0.35), 1.))))
+        .child(div().absolute().inset_0().bg(linear_gradient(180., linear_color_stop(p.bg.opacity(0.), 0.55), linear_color_stop(p.bg, 1.))))
+        .into_any_element()
+}
+
+/// Wraps a scrolling page so `art` stays fixed behind it.
+pub fn with_backdrop(art: AnyElement, page: impl IntoElement) -> Div {
+    div().relative().size_full().child(art).child(div().absolute().inset_0().child(page))
+}
+
+/// Small filled triangle in a card's corner, the signature angular detail.
+pub fn notch(color: Hsla, size: Pixels) -> impl IntoElement {
+    canvas(|_, _, _| {}, move |b, _, window, _| {
+        let o = b.origin;
+        let mut pb = PathBuilder::fill();
+        pb.move_to(point(o.x + b.size.width, o.y));
+        pb.line_to(point(o.x + b.size.width, o.y + b.size.height));
+        pb.line_to(point(o.x + b.size.width - b.size.height, o.y));
+        pb.close();
+        if let Ok(path) = pb.build() { window.paint_path(path, color); }
+    }).absolute().top_0().right_0().size(size)
 }
 
 /// Wraps page content in a vertical scroll area. `id` must be unique per page.
@@ -25,24 +66,31 @@ pub fn scroll(id: &'static str, body: impl IntoElement) -> Stateful<Div> {
 /// Raised panel.
 pub fn card(cx: &App) -> Div {
     let p = pal(cx);
-    v_flex().bg(p.surface).border_1().border_color(p.line).rounded(px(12.)).p(px(16.)).gap_2()
+    v_flex().relative().bg(p.surface.opacity(0.88)).border_1().border_color(p.line).rounded(px(2.)).p(px(16.)).gap_2()
+}
+
+/// Card with a red corner notch, for the panel that matters most on a page.
+pub fn card_hot(cx: &App) -> Div {
+    let p = pal(cx);
+    card(cx).border_color(p.line2).child(notch(p.accent, px(14.)))
 }
 
 /// Small upper-case label above a value.
 pub fn label(text: impl Into<SharedString>, cx: &App) -> Div {
-    div().text_xs().text_color(pal(cx).muted).font_weight(FontWeight::MEDIUM).child(text.into().to_uppercase())
+    div().font_family(LABEL).text_size(px(12.)).text_color(pal(cx).muted).font_weight(FontWeight::SEMIBOLD).child(text.into().to_uppercase())
 }
 
 pub fn muted(text: impl Into<SharedString>, cx: &App) -> Div { div().text_sm().text_color(pal(cx).muted).child(text.into()) }
 
 /// Label over a big number.
 pub fn stat(name: impl Into<SharedString>, value: impl Into<SharedString>, cx: &App) -> Div {
-    v_flex().gap_1().child(label(name, cx)).child(div().text_size(px(24.)).font_weight(FontWeight::SEMIBOLD).text_color(pal(cx).text).child(value.into()))
+    v_flex().gap_1().child(label(name, cx)).child(title(value, px(30.)).text_color(pal(cx).text))
 }
 
 /// Rounded tag.
 pub fn pill(text: impl Into<SharedString>, color: Hsla) -> Div {
-    div().px_2().py(px(2.)).rounded_full().border_1().border_color(color.opacity(0.4)).text_color(color).text_xs().child(text.into())
+    div().px_2().py(px(1.)).rounded(px(1.)).bg(color.opacity(0.12)).border_1().border_color(color.opacity(0.45)).text_color(color)
+        .font_family(LABEL).font_weight(FontWeight::SEMIBOLD).text_size(px(11.)).child(text.into().to_uppercase())
 }
 
 pub fn dot(color: Hsla) -> Div { div().size(px(8.)).rounded_full().bg(color).flex_none() }
@@ -56,7 +104,7 @@ pub fn remote<T>(
 ) -> AnyElement {
     let p = pal(cx);
     match r {
-        Remote::Loading => div().h(px(120.)).w_full().rounded(px(12.)).bg(p.surface).border_1().border_color(p.line)
+        Remote::Loading => div().h(px(120.)).w_full().rounded(px(2.)).bg(p.surface).border_1().border_color(p.line)
             .flex().items_center().justify_center().text_color(p.faint).text_sm().child("Loading…").into_any_element(),
         Remote::Failed(e) => card(cx).border_color(p.loss.opacity(0.4))
             .child(div().font_weight(FontWeight::SEMIBOLD).text_color(p.text).child("Couldn't load this"))
@@ -86,7 +134,7 @@ pub fn net_img_cover(url: &str, cx: &mut App) -> AnyElement {
 pub fn agent_icon(agent_id: &str, size: Pixels, cx: &mut App) -> AnyElement {
     let url = content(cx).agent(agent_id).and_then(|a| a["displayIcon"].as_str().map(String::from)).unwrap_or_default();
     let p = pal(cx);
-    div().size(size).flex_none().rounded(px(6.)).bg(p.surface2).overflow_hidden().child(net_img(&url, size, size, cx)).into_any_element()
+    div().size(size).flex_none().rounded(px(2.)).bg(p.surface2).overflow_hidden().child(net_img(&url, size, size, cx)).into_any_element()
 }
 
 /// Small rank icon, tier name and optional RR.
@@ -131,7 +179,7 @@ pub fn dial(tier: i64, rr: i64, size: Pixels, cx: &mut App) -> AnyElement {
 
 /// Horizontal progress bar, 0..1.
 pub fn bar(value: f32, color: Hsla, cx: &App) -> Div {
-    div().h(px(6.)).w_full().rounded_full().bg(pal(cx).line).child(div().h_full().rounded_full().bg(color).w(relative(value.clamp(0., 1.))))
+    div().h(px(4.)).w_full().bg(pal(cx).line).child(div().h_full().bg(color).w(relative(value.clamp(0., 1.))))
 }
 
 /// "5m ago", "3h ago", "2d ago" from a unix-ms timestamp.

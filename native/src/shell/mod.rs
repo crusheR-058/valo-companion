@@ -42,7 +42,10 @@ impl Shell {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         let mut s = Shell { page: PageId::Dashboard, views: HashMap::new(), palette: None, focus };
-        s.go(PageId::Dashboard, None, window, cx);
+        // Debug builds: KRYPTIX_PAGE=weapons opens that page, so screenshots need no key presses.
+        let start = std::env::var("KRYPTIX_PAGE").ok().filter(|_| cfg!(debug_assertions))
+            .and_then(|q| pages::all().find(|i| i.label.eq_ignore_ascii_case(&q) || format!("{:?}", i.id).eq_ignore_ascii_case(&q)).map(|i| i.id));
+        s.go(start.unwrap_or(PageId::Dashboard), None, window, cx);
         s
     }
 

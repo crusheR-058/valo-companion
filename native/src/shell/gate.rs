@@ -22,7 +22,8 @@ pub fn render(_window: &mut Window, cx: &mut App) -> impl IntoElement {
     let msg = match &shared(cx).overview { Remote::Failed(e) => e.clone(), _ => String::new() };
     let (title, body) = explain(&msg);
     v_flex().size_full().items_center().justify_center().gap_3().p(px(40.))
-        .child(div().text_size(px(28.)).font_weight(FontWeight::SEMIBOLD).child(title))
+        .child(div().w(px(48.)).h(px(4.)).bg(p.accent))
+        .child(ui::title(title, px(44.)).text_color(p.text))
         .child(div().max_w(px(460.)).text_center().text_color(p.muted).child(body))
         .child(h_flex().gap_3().items_center()
             .child(Button::new("retry").primary().label("Try again now").on_click(|_, _, cx| {

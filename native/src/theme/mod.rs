@@ -32,9 +32,10 @@ fn a(rgb_hex: u32, alpha: f32) -> Hsla {
 
 pub fn palettes() -> [Palette; 5] {
     [
+        // Tactical navy, signal red and bone white.
         Palette { id: "kryptix", name: "KRYPTIX", dark: true,
-            bg: c(0x0a0a0c), bg2: c(0x0e0e11), surface: c(0x141417), surface2: c(0x1b1b1f), line: a(0xffffff, 0.07), line2: a(0xffffff, 0.14),
-            text: c(0xf4f2f2), muted: c(0x96939a), faint: c(0x5f5c63), accent: c(0xff3b4f), gilt: c(0xf4f2f2), win: c(0x7fe0c8), loss: c(0xff8a96), accent_ink: c(0xffffff) },
+            bg: c(0x0f1923), bg2: c(0x0b131b), surface: c(0x16222e), surface2: c(0x1e2c3a), line: a(0xece8e1, 0.08), line2: a(0xece8e1, 0.16),
+            text: c(0xece8e1), muted: c(0x8b978f), faint: c(0x55626d), accent: c(0xff4655), gilt: c(0xf2d48a), win: c(0x4fd1b0), loss: c(0xff4655), accent_ink: c(0xffffff) },
         Palette { id: "ink", name: "Ink & pearl", dark: true,
             bg: c(0x0e1216), bg2: c(0x11161b), surface: c(0x151b21), surface2: c(0x1b222a), line: a(0xece8e1, 0.08), line2: a(0xece8e1, 0.14),
             text: c(0xece8e1), muted: c(0x8b939c), faint: c(0x5d656e), accent: c(0x86e0cf), gilt: c(0xd4b27a), win: c(0x86e0cf), loss: c(0xd98282), accent_ink: c(0x0b1714) },
@@ -62,7 +63,8 @@ pub fn apply(window: Option<&mut Window>, cx: &mut App) {
     Theme::change(if p.dark { ThemeMode::Dark } else { ThemeMode::Light }, window, cx);
     let t = Theme::global_mut(cx);
     t.font_family = "Segoe UI Variable Text".into();
-    t.radius = gpui::px(8.);
+    t.radius = gpui::px(2.);
+    t.radius_lg = gpui::px(3.);
     t.background = p.bg;
     t.foreground = p.text;
     t.border = p.line2;

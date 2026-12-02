@@ -46,6 +46,10 @@ use gpui_component::Root;
 fn main() {
     gpui_platform::application().with_assets(assets::Assets).run(|cx: &mut App| {
         gpui_component::init(cx);
+        // Display face for titles (ui::HEAD). SIL OFL, see assets/fonts/OFL-BebasNeue.txt.
+        if let Err(e) = cx.text_system().add_fonts(vec![std::borrow::Cow::Borrowed(include_bytes!("../assets/fonts/BebasNeue-Regular.ttf"))]) {
+            eprintln!("font: {e}");
+        }
         store::init(cx);
         theme::apply(None, cx);
         cx.set_global(api::Api::new());
