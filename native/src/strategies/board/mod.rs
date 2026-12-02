@@ -29,7 +29,7 @@ pub fn render(map_icon: &str, items: Vec<Item>, bounds: Rc<Cell<Bounds<Pixels>>>
         match it {
             Item::Agent { at: pt, agent } => {
                 let (x, y) = at(*pt, 16.);
-                markers.push(div().absolute().left(x).top(y).size(px(32.)).rounded_full().overflow_hidden()
+                markers.push(div().absolute().left(x).top(y).size(px(32.)).rounded(px(2.)).overflow_hidden()
                     .border_2().border_color(p.text).bg(p.surface2).child(ui::agent_icon(agent, px(28.), cx)).into_any_element());
             }
             Item::Utility { at: pt, util, .. } => {
@@ -40,13 +40,13 @@ pub fn render(map_icon: &str, items: Vec<Item>, bounds: Rc<Cell<Bounds<Pixels>>>
             }
             Item::Text { at: pt, text, color: c } => {
                 let (x, y) = (size * pt[0], size * pt[1] - px(11.));
-                markers.push(div().absolute().left(x).top(y).px_1p5().rounded(px(4.)).bg(black().opacity(0.6))
+                markers.push(div().absolute().left(x).top(y).px_1p5().rounded(px(2.)).bg(black().opacity(0.6))
                     .text_sm().font_weight(FontWeight::SEMIBOLD).text_color(color(*c)).child(text.clone()).into_any_element());
             }
             _ => {}
         }
     }
-    div().relative().size(size).flex_none().rounded(px(12.)).overflow_hidden().bg(p.surface).border_1().border_color(p.line)
+    div().relative().size(size).flex_none().rounded(px(2.)).overflow_hidden().bg(p.bg2).border_1().border_color(p.line2)
         .child(div().absolute().inset_0().child(ui::net_img(map_icon, size, size, cx)))
         .child(canvas(move |b, _, _| bounds.set(b), move |b, _, window, _| paint(&items, b, window)).absolute().size_full())
         .children(markers)

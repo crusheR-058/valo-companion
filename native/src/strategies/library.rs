@@ -33,8 +33,9 @@ impl Strategies {
             .children(rows.into_iter().map(|i| {
                 let s = &self.lib.strategies[i];
                 let on = self.cur == Some(i);
-                h_flex().id(("strat", i)).gap_1().items_center().px_2().py_1().rounded(px(8.)).cursor_pointer()
-                    .when(on, |d| d.bg(p.accent.opacity(0.14)))
+                h_flex().id(("strat", i)).gap_1().items_center().px_2().py_1().cursor_pointer()
+                    .when(on, |d| d.bg(linear_gradient(90., linear_color_stop(p.accent.opacity(0.2), 0.), linear_color_stop(p.accent.opacity(0.), 1.)))
+                        .border_l(px(3.)).border_color(p.accent))
                     .hover(|d| d.bg(p.surface2))
                     .on_click(cx.listener(move |this, _, window, cx| this.select(Some(i), window, cx)))
                     .child(v_flex().flex_1().min_w_0()

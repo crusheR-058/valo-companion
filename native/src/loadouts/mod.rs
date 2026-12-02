@@ -4,6 +4,7 @@ pub mod owned;
 
 use crate::{
     background::{api, refresh_loadout, shared},
+    collection::{art_panel, section, tile},
     content::content,
     pages::{PageId, navigate},
     rt::{Remote, load},
@@ -50,7 +51,7 @@ impl Loadouts {
         let lo2 = lo.clone();
         ui::card(cx)
             .child(h_flex().justify_between().items_center()
-                .child(div().font_weight(FontWeight::SEMIBOLD).child("Presets"))
+                .child(section("Presets", None, cx))
                 .child(h_flex().gap_2().items_center()
                     .child(div().w(px(220.)).child(Input::new(&self.name).small()))
                     .child(Button::new("save-preset").label("Save current").small().primary().when(name.is_empty(), |b| b.ghost())
@@ -65,7 +66,7 @@ impl Loadouts {
             .when(mine.is_empty(), |d| d.child(ui::muted("None saved yet. Save your current loadout to switch back to it later.", cx)))
             .child(h_flex().flex_wrap().gap_2().children(mine.into_iter().enumerate().map(|(i, (key, preset))| {
                 let cur = lo.clone();
-                h_flex().gap_1().items_center().pl_3().pr_1().py_1().rounded_full().border_1().border_color(p.line2)
+                h_flex().gap_1().items_center().pl_3().pr_1().py_1().rounded(px(2.)).bg(p.surface2).border_1().border_color(p.line2)
                     .child(div().text_sm().child(preset["Name"].as_str().unwrap_or("").to_string()))
                     .child(Button::new(("apply-preset", i)).label("Apply").small().ghost().on_click(move |_, window, cx| {
                         let mut l = cur.clone();
@@ -93,43 +94,48 @@ impl Render for Loadouts {
         let Some(l) = lo.ready().cloned() else {
             let h = cx.entity().downgrade();
             let body = ui::remote(&lo, move |_, cx| { h.update(cx, |t, cx| t.reload(cx)).ok(); }, cx, |_, _| div().into_any_element());
-            return ui::scroll("loadouts", page.child(body));
+            return ui::scroll("loadouts", page.child(body)).into_any_element();
         };
         let presets = self.presets(&l, cx);
-        ui::scroll("loadouts", page.child(identity(&l, cx)).child(presets).child(guns(&l, cx)))
+        let card = l["Identity"]["PlayerCardID"].as_str().unwrap_or_default().to_lowercase();
+        let art = ui::backdrop(&format!("https://media.valorant-api.com/playercards/{card}/wideart.png"), 0.22, cx);
+        let body = h_flex().gap_4().items_start()
+            .child(identity(&l, cx))
+            .child(v_flex().flex_1().min_w_0().gap_4().child(section("Arsenal", None, cx)).child(guns(&l, cx)).child(presets));
+        ui::with_backdrop(art, ui::scroll("loadouts", page.child(body))).into_any_element()
     }
 }
 
-/// Player card, title and the sprays on the wheel.
+/// Player card (tall art), title and the sprays on the wheel, as a side column.
 fn identity(l: &Value, cx: &mut App) -> AnyElement {
     let c = content(cx);
     let id = &l["Identity"];
     let card = c.cards.get(id["PlayerCardID"].as_str().unwrap_or_default());
     let title = c.titles.get(id["PlayerTitleID"].as_str().unwrap_or_default()).and_then(|t| t["titleText"].as_str()).unwrap_or("No title").to_string();
-    let card_art = card.and_then(|k| k["wideArt"].as_str()).unwrap_or_default().to_string();
+    let card_art = card.and_then(|k| k["largeArt"].as_str().or(k["wideArt"].as_str())).unwrap_or_default().to_string();
     let card_name = card.and_then(|k| k["displayName"].as_str()).unwrap_or("Player card").to_string();
     let sprays: Vec<(String, String)> = l["Sprays"].as_array().into_iter().flatten().filter_map(|s| {
         let sp = c.sprays.get(s["SprayID"].as_str()?)?;
         Some((sp["displayName"].as_str()?.to_string(), sp["fullTransparentIcon"].as_str().or(sp["displayIcon"].as_str()).unwrap_or_default().to_string()))
     }).collect();
     let p = pal(cx);
-    h_flex().gap_3()
-        .child(ui::card(cx).flex_1().p_0().overflow_hidden()
-            .child(div().h(px(110.)).w_full().child(ui::net_img_cover(&card_art, cx)))
-            .child(v_flex().p(px(16.)).pt_0().gap_1()
+    v_flex().w(px(220.)).flex_none().gap_3()
+        .child(ui::card_hot(cx).p_0().gap_0().overflow_hidden()
+            .child(div().w_full().h(px(500.)).bg(p.bg2).child(ui::net_img_cover(&card_art, cx)))
+            .child(v_flex().p(px(14.)).gap_1()
                 .child(ui::label("Card and title", cx))
-                .child(div().font_weight(FontWeight::SEMIBOLD).child(card_name))
-                .child(div().text_color(p.accent).child(title))))
-        .child(ui::card(cx).flex_1()
+                .child(div().text_sm().text_color(p.muted).truncate().child(card_name))
+                .child(ui::title(title, px(26.)).text_color(p.accent))))
+        .child(ui::card(cx)
             .child(ui::label("Sprays", cx))
-            .child(h_flex().flex_wrap().gap_3().children(sprays.into_iter().map(|(n, icon)| {
-                v_flex().items_center().gap_1().w(px(84.)).child(ui::net_img(&icon, px(64.), px(64.), cx))
+            .child(h_flex().flex_wrap().gap_2().children(sprays.into_iter().map(|(n, icon)| {
+                v_flex().items_center().gap_1().w(px(86.)).child(ui::net_img(&icon, px(60.), px(60.), cx))
                     .child(div().text_xs().text_color(p.muted).text_center().child(n))
             }))))
         .into_any_element()
 }
 
-/// One tile per gun, in the game's weapon order.
+/// One armory tile per gun, in the game's weapon order: equipped render, gun name, skin, buddy in the corner.
 fn guns(l: &Value, cx: &mut App) -> AnyElement {
     let c = content(cx);
     let p = pal(cx);
@@ -147,15 +153,15 @@ fn guns(l: &Value, cx: &mut App) -> AnyElement {
             .and_then(|ch| ch["displayName"].as_str().map(|n| n.rsplit('(').next().unwrap_or(n).trim_end_matches(')').trim().to_string()));
         let buddy = g["CharmID"].as_str().and_then(|b| c.buddy(b)).and_then(|b| b["displayIcon"].as_str()).map(String::from);
         let id = wid.clone();
-        tiles.push(v_flex().id(SharedString::from(format!("gun-{wid}"))).w(px(220.)).gap_1().p(px(12.)).rounded(px(12.))
-            .bg(p.surface).border_1().border_color(p.line).cursor_pointer().hover(|s| s.border_color(p.accent.opacity(0.5)))
+        tiles.push(tile(px(220.), cx).id(SharedString::from(format!("gun-{wid}"))).cursor_pointer()
+            .hover(|s| s.bg(p.surface2).border_color(p.accent.opacity(0.6)))
             .on_click(move |_, _, cx| navigate(cx, PageId::Weapons, Some(id.clone())))
-            .child(h_flex().justify_between().items_center()
+            .child(art_panel(px(96.), cx).child(ui::net_img(&img, px(196.), px(70.), cx))
+                .children(buddy.map(|b| div().absolute().top(px(6.)).right(px(6.)).child(ui::net_img(&b, px(28.), px(28.), cx)))))
+            .child(v_flex().px(px(12.)).py(px(10.)).gap(px(2.))
                 .child(ui::label(w["displayName"].as_str().unwrap_or("").to_string(), cx))
-                .children(buddy.map(|b| ui::net_img(&b, px(26.), px(26.), cx))))
-            .child(div().h(px(70.)).flex().items_center().justify_center().child(ui::net_img(&img, px(196.), px(64.), cx)))
-            .child(div().text_sm().font_weight(FontWeight::MEDIUM).child(skin_name))
-            .children(chroma_name.map(|n| ui::muted(n, cx))));
+                .child(div().text_sm().font_weight(FontWeight::MEDIUM).truncate().child(skin_name))
+                .children(chroma_name.map(|n| div().text_xs().text_color(p.muted).child(n)))));
     }
     h_flex().flex_wrap().gap_3().children(tiles).into_any_element()
 }

@@ -3,7 +3,7 @@
 //! Works offline; ownership and equipping need the Riot Client.
 use crate::{
     background::{api, shared},
-    collection::wish_star,
+    collection::{art_panel, section, tile, wish_star},
     content::content,
     loadouts::owned::{self, Owned},
     rt::{Remote, load},
@@ -70,22 +70,22 @@ impl Weapons {
             match groups.iter_mut().find(|(g, _)| *g == cat) { Some(g) => g.1.push(w.clone()), None => groups.push((cat, vec![w.clone()])) }
         }
         if groups.is_empty() { return ui::muted("Loading weapon data…", cx).into_any_element() }
-        v_flex().gap_4().children(groups.into_iter().map(|(cat, ws)| {
-            v_flex().gap_2().child(ui::label(cat, cx)).child(h_flex().flex_wrap().gap_3().children(ws.into_iter().map(|w| {
+        v_flex().gap_5().children(groups.into_iter().map(|(cat, ws)| {
+            v_flex().gap_3().child(section(cat, None, cx)).child(h_flex().flex_wrap().gap_3().children(ws.into_iter().map(|w| {
                 let id = w["uuid"].as_str().unwrap_or_default().to_lowercase();
                 let st = &w["weaponStats"];
                 let line = if st.is_null() { "Melee".to_string() } else {
                     format!("{} /s · mag {} · {} pen", st["fireRate"].as_f64().unwrap_or(0.), st["magazineSize"], tail(&st["wallPenetration"]))
                 };
-                v_flex().id(SharedString::from(format!("w-{id}"))).w(px(230.)).gap_1().p(px(12.)).rounded(px(12.)).bg(p.surface)
-                    .border_1().border_color(p.line).cursor_pointer().hover(|s| s.border_color(p.accent.opacity(0.5)))
+                tile(px(230.), cx).id(SharedString::from(format!("w-{id}"))).cursor_pointer()
+                    .hover(|s| s.bg(p.surface2).border_color(p.accent.opacity(0.6)))
                     .on_click(cx.listener(move |this, _, _, cx| { this.weapon = Some(id.clone()); this.skin = None; this.buddies = false; cx.notify(); }))
-                    .child(div().h(px(64.)).flex().items_center().justify_center()
-                        .child(ui::net_img(w["displayIcon"].as_str().unwrap_or(""), px(200.), px(56.), cx)))
-                    .child(h_flex().justify_between()
-                        .child(div().font_weight(FontWeight::SEMIBOLD).child(w["displayName"].as_str().unwrap_or("").to_string()))
-                        .child(div().text_sm().text_color(p.gilt).child(format!("{} ¤", w["shopData"]["cost"].as_i64().unwrap_or(0)))))
-                    .child(ui::muted(line, cx))
+                    .child(art_panel(px(96.), cx).child(ui::net_img(w["displayIcon"].as_str().unwrap_or(""), px(200.), px(60.), cx)))
+                    .child(v_flex().px(px(12.)).py(px(10.)).gap_1()
+                        .child(h_flex().justify_between().items_end()
+                            .child(ui::title(w["displayName"].as_str().unwrap_or("").to_string(), px(26.)).text_color(p.text))
+                            .child(ui::title(format!("{} ¤", w["shopData"]["cost"].as_i64().unwrap_or(0)), px(20.)).text_color(p.gilt)))
+                        .child(div().text_xs().text_color(p.muted).child(line)))
             })))
         })).into_any_element()
     }
@@ -93,36 +93,59 @@ impl Weapons {
     fn inspector(&self, w: &Value, cx: &mut Context<Self>) -> AnyElement {
         let p = pal(cx);
         let st = &w["weaponStats"];
-        let mut stats: Vec<(&str, String)> = vec![("Cost", format!("{} credits", w["shopData"]["cost"].as_i64().unwrap_or(0)))];
+        let c = content(cx);
+        // Largest value of a stat across all guns, so bars compare guns with each other.
+        let top = |k: &str| c.weapons.list.iter().filter_map(|x| x["weaponStats"][k].as_f64()).fold(0f64, f64::max).max(0.001);
+        let top_cost = c.weapons.list.iter().filter_map(|x| x["shopData"]["cost"].as_f64()).fold(0f64, f64::max).max(1.);
+        let cost = w["shopData"]["cost"].as_i64().unwrap_or(0);
+        // (name, value, bar fill 0..1)
+        let mut stats: Vec<(&str, String, Option<f64>)> = vec![("Cost", format!("{cost}"), Some(cost as f64 / top_cost))];
         if !st.is_null() {
             let f = |k: &str| st[k].as_f64().unwrap_or(0.);
             stats.extend([
-                ("Fire rate", format!("{:.2} /s", f("fireRate"))),
-                ("Magazine", format!("{}", st["magazineSize"].as_i64().unwrap_or(0))),
-                ("Reload", format!("{:.2} s", f("reloadTimeSeconds"))),
-                ("Equip", format!("{:.2} s", f("equipTimeSeconds"))),
-                ("Wall penetration", tail(&st["wallPenetration"])),
-                ("First shot spread", format!("{:.2}°", f("firstBulletAccuracy"))),
-                ("Run speed", format!("{:.0}%", f("runSpeedMultiplier") * 100.)),
+                ("Fire rate /s", format!("{:.2}", f("fireRate")), Some(f("fireRate") / top("fireRate"))),
+                ("Magazine", format!("{}", st["magazineSize"].as_i64().unwrap_or(0)), Some(f("magazineSize") / top("magazineSize"))),
+                ("Reload s", format!("{:.2}", f("reloadTimeSeconds")), Some(f("reloadTimeSeconds") / top("reloadTimeSeconds"))),
+                ("Equip s", format!("{:.2}", f("equipTimeSeconds")), Some(f("equipTimeSeconds") / top("equipTimeSeconds"))),
+                ("Run speed", format!("{:.0}%", f("runSpeedMultiplier") * 100.), Some(f("runSpeedMultiplier"))),
+                ("Wall penetration", tail(&st["wallPenetration"]), None),
+                ("First shot spread", format!("{:.2}°", f("firstBulletAccuracy")), None),
             ]);
-            if st["shotgunPelletCount"].as_i64().unwrap_or(1) > 1 { stats.push(("Pellets", st["shotgunPelletCount"].to_string())); }
-            if let Some(z) = st["adsStats"]["zoomMultiplier"].as_f64() { stats.push(("Zoom", format!("{z:.2}×"))); }
+            if st["shotgunPelletCount"].as_i64().unwrap_or(1) > 1 { stats.push(("Pellets", st["shotgunPelletCount"].to_string(), None)); }
+            if let Some(z) = st["adsStats"]["zoomMultiplier"].as_f64() { stats.push(("Zoom", format!("{z:.2}×"), None)); }
         }
         let ranges = st["damageRanges"].as_array().cloned().unwrap_or_default();
-        let header = ui::card(cx).flex_row().gap_4().items_center()
-            .child(div().w(px(300.)).h(px(110.)).flex().items_center().justify_center().child(ui::net_img(w["displayIcon"].as_str().unwrap_or(""), px(290.), px(100.), cx)))
-            .child(v_flex().flex_1().gap_3()
-                .child(div().text_size(px(26.)).font_weight(FontWeight::BOLD).child(w["displayName"].as_str().unwrap_or("").to_string()))
-                .child(h_flex().flex_wrap().gap(px(22.)).children(stats.into_iter().map(|(k, v)| ui::stat(k, v, cx).min_w(px(90.))))));
+        // Hero: the selected skin (or the base gun) huge on the right, over the skin's wallpaper when it has one.
+        let sel = self.skin.as_ref().and_then(|s| c.skins.get(s).map(|(_, v)| v.clone()));
+        let render = sel.as_ref().and_then(|s| s["chromas"][0]["fullRender"].as_str().or(s["displayIcon"].as_str()))
+            .or(w["displayIcon"].as_str()).unwrap_or("").to_string();
+        let wall = sel.as_ref().and_then(|s| s["wallpaper"].as_str()).unwrap_or("").to_string();
+        let cat = w["shopData"]["categoryText"].as_str().map(String::from).unwrap_or_else(|| tail(&w["category"]));
+        let header = div().relative().h(px(280.)).w_full().rounded(px(2.)).overflow_hidden().border_1().border_color(p.line2)
+            .bg(linear_gradient(90., linear_color_stop(p.bg2, 0.3), linear_color_stop(p.surface2, 1.)))
+            .when(!wall.is_empty(), |d| d.child(div().absolute().inset_0().opacity(0.3).child(ui::net_img_cover(&wall, cx))))
+            .child(div().absolute().inset_0().bg(linear_gradient(90., linear_color_stop(p.bg.opacity(0.9), 0.15), linear_color_stop(p.bg.opacity(0.), 0.7))))
+            .child(div().absolute().top_0().bottom_0().right(px(24.)).w(px(600.)).flex().items_center().justify_center()
+                .child(ui::net_img(&render, px(580.), px(230.), cx)))
+            .child(ui::notch(p.accent, px(26.)))
+            .child(v_flex().absolute().left_0().bottom_0().p(px(28.)).gap_1()
+                .child(ui::label(cat, cx))
+                .child(ui::title(w["displayName"].as_str().unwrap_or("").to_string(), px(84.)).text_color(p.text))
+                .children(sel.as_ref().map(|s| ui::title(s["displayName"].as_str().unwrap_or("").to_string(), px(28.)).text_color(p.accent))));
+        let stat_card = ui::card(cx).flex_row().flex_wrap().gap(px(28.)).children(stats.into_iter().map(|(k, v, fill)| {
+            v_flex().w(px(130.)).gap_1().child(ui::label(k, cx)).child(ui::title(v, px(34.)).text_color(p.text))
+                .children(fill.map(|f| ui::bar(f as f32, p.accent, cx)))
+        }));
         let damage = (!ranges.is_empty()).then(|| {
-            let row = |a: String, b: String, c: String, d: String, head: bool| h_flex().py_1().text_sm()
-                .when(head, |r| r.text_color(p.muted).text_xs())
-                .child(div().w(px(140.)).child(a)).child(div().w(px(90.)).child(b)).child(div().w(px(90.)).child(c)).child(div().w(px(90.)).child(d));
-            ui::card(cx).child(ui::label("Damage by range", cx))
-                .child(row("Range".into(), "Head".into(), "Body".into(), "Legs".into(), true))
+            let row = |a: AnyElement, b: AnyElement, c: AnyElement, d: AnyElement| h_flex().py_1().border_b_1().border_color(p.line)
+                .child(div().w(px(160.)).child(a)).child(div().w(px(100.)).child(b)).child(div().w(px(100.)).child(c)).child(div().w(px(100.)).child(d));
+            let num = |n: String, col: Hsla| ui::title(n, px(26.)).text_color(col).into_any_element();
+            ui::card(cx).child(section("Damage by range", None, cx))
+                .child(row(ui::label("Range", cx).into_any_element(), ui::label("Head", cx).into_any_element(), ui::label("Body", cx).into_any_element(), ui::label("Legs", cx).into_any_element()))
                 .children(ranges.iter().map(|r| {
                     let n = |k: &str| format!("{:.0}", r[k].as_f64().unwrap_or(0.));
-                    row(format!("{}–{} m", n("rangeStartMeters"), n("rangeEndMeters")), n("headDamage"), n("bodyDamage"), n("legDamage"), false)
+                    row(div().text_sm().text_color(p.muted).child(format!("{}–{} m", n("rangeStartMeters"), n("rangeEndMeters"))).into_any_element(),
+                        num(n("headDamage"), p.accent), num(n("bodyDamage"), p.text), num(n("legDamage"), p.muted))
                 }))
         });
         let back = Button::new("back").label("← All weapons").ghost().small()
@@ -130,7 +153,7 @@ impl Weapons {
         let equipped = self.equipped(w, cx);
         let skins = self.skins(w, cx);
         let detail = self.skin.as_ref().and_then(|s| content(cx).skins.get(s).map(|(_, v)| v.clone())).map(|s| self.skin_detail(w, &s, cx));
-        v_flex().gap_4().child(h_flex().child(back)).child(header).children(damage).children(equipped).children(detail).child(skins).into_any_element()
+        v_flex().gap_4().child(h_flex().child(back)).child(header).child(stat_card).children(damage).children(equipped).children(detail).child(skins).into_any_element()
     }
 
     /// Your current skin and buddy on this gun, with the buddy picker.
@@ -146,7 +169,7 @@ impl Weapons {
         let open = self.buddies;
         let mut card = ui::card(cx)
             .child(h_flex().justify_between().items_center()
-                .child(v_flex().gap_1().child(ui::label("Equipped", cx)).child(div().font_weight(FontWeight::SEMIBOLD).child(skin)))
+                .child(v_flex().gap_1().child(ui::label("Equipped", cx)).child(ui::title(skin, px(26.)).text_color(p.text)))
                 .child(h_flex().gap_2().items_center()
                     .children(buddy.as_ref().map(|b| h_flex().gap_2().items_center()
                         .child(ui::net_img(b["displayIcon"].as_str().unwrap_or(""), px(32.), px(32.), cx))
@@ -167,7 +190,7 @@ impl Weapons {
                 h_flex().flex_wrap().gap_2().children(mine.into_iter().enumerate().map(|(i, (b, lv))| {
                     let (lo, o, wid) = (lo.clone(), owned.clone(), wid.clone());
                     let bid = b["uuid"].as_str().unwrap_or_default().to_string();
-                    v_flex().id(("buddy", i)).w(px(96.)).items_center().gap_1().p_2().rounded(px(10.)).cursor_pointer()
+                    v_flex().id(("buddy", i)).w(px(96.)).items_center().gap_1().p_2().rounded(px(2.)).cursor_pointer()
                         .border_1().border_color(p.line).hover(|s| s.bg(p.surface2))
                         .child(ui::net_img(b["displayIcon"].as_str().unwrap_or(""), px(48.), px(48.), cx))
                         .child(div().text_xs().text_center().text_color(p.muted).child(b["displayName"].as_str().unwrap_or("").to_string()))
@@ -194,22 +217,22 @@ impl Weapons {
         let sub = if owned.is_some() { format!("{} skins · you own {have}", list.len()) } else { format!("{} skins", list.len()) };
         let sel = self.skin.clone();
         v_flex().gap_2()
-            .child(h_flex().gap_3().items_end().child(div().text_lg().font_weight(FontWeight::SEMIBOLD).child("Skins")).child(ui::muted(sub, cx)))
+            .child(section("Skins", Some(sub), cx))
             .child(h_flex().flex_wrap().gap_3().children(list.into_iter().map(|(s, mine)| {
                 let id = s["uuid"].as_str().unwrap_or_default().to_lowercase();
                 let img = s["chromas"][0]["fullRender"].as_str().or(s["displayIcon"].as_str()).unwrap_or("").to_string();
                 let tier = s["contentTierUuid"].as_str().map(|t| format!("https://media.valorant-api.com/contenttiers/{t}/displayicon.png"));
                 let on = sel.as_deref() == Some(id.as_str());
                 let pick = id.clone();
-                v_flex().id(SharedString::from(format!("s-{id}"))).w(px(200.)).gap_1().p(px(10.)).rounded(px(12.)).bg(p.surface)
-                    .border_1().border_color(if on { p.accent } else { p.line }).cursor_pointer().hover(|st| st.border_color(p.accent.opacity(0.5)))
+                tile(px(200.), cx).id(SharedString::from(format!("s-{id}"))).cursor_pointer()
+                    .when(on, |d| d.border_color(p.accent)).hover(|st| st.bg(p.surface2).border_color(p.accent.opacity(0.6)))
                     .when(owned.is_some() && !mine, |d| d.opacity(0.6))
                     .on_click(cx.listener(move |this, _, _, cx| { this.skin = Some(pick.clone()); cx.notify(); }))
-                    .child(h_flex().justify_between().items_center()
-                        .child(tier.map(|t| ui::net_img(&t, px(18.), px(18.), cx)).unwrap_or_else(|| div().into_any_element()))
-                        .child(if mine { ui::pill("Owned", p.win).into_any_element() } else { wish_star(&id, cx) }))
-                    .child(div().h(px(60.)).flex().items_center().justify_center().child(ui::net_img(&img, px(180.), px(56.), cx)))
-                    .child(div().text_sm().child(s["displayName"].as_str().unwrap_or("").to_string()))
+                    .child(art_panel(px(88.), cx).child(ui::net_img(&img, px(176.), px(62.), cx))
+                        .children(tier.map(|t| div().absolute().top(px(6.)).left(px(6.)).child(ui::net_img(&t, px(18.), px(18.), cx))))
+                        .child(div().absolute().top(px(2.)).right(px(2.)).child(if mine { div().p_1().child(ui::pill("Owned", p.win)).into_any_element() } else { wish_star(&id, cx) })))
+                    .child(div().px(px(10.)).py(px(8.)).text_sm().font_weight(FontWeight::MEDIUM).truncate().child(s["displayName"].as_str().unwrap_or("").to_string()))
+                    .when(on, |d| d.child(div().absolute().bottom_0().left_0().w_full().h(px(3.)).bg(p.accent)))
             }))).into_any_element()
     }
 
@@ -241,16 +264,16 @@ impl Weapons {
             }))
         };
         let row = || h_flex().gap_3().items_center().py_1p5().border_b_1().border_color(p.line);
-        ui::card(cx)
+        ui::card_hot(cx)
             .child(h_flex().justify_between().items_center()
-                .child(div().text_lg().font_weight(FontWeight::SEMIBOLD).child(s["displayName"].as_str().unwrap_or("").to_string()))
+                .child(ui::title(s["displayName"].as_str().unwrap_or("").to_string(), px(32.)).text_color(p.text))
                 .children(mine.then(|| equip("equip-skin".into(), None)).flatten()))
             .when(levels.len() > 1 || levels.iter().any(|l| l["streamedVideo"].is_string()), |d| d.child(ui::label("Levels", cx))
                 .children(levels.iter().enumerate().map(|(i, l)| {
                     let id = l["uuid"].as_str().unwrap_or_default().to_string();
                     let have = owned.as_ref().is_some_and(|o| o.has(&id)) || (i == 0 && mine);
                     let kind = l["levelItem"].as_str().map(|k| k.rsplit("::").next().unwrap_or(k).to_string()).unwrap_or_else(|| "Base".into());
-                    row().child(div().w(px(70.)).text_sm().child(format!("Level {}", i + 1)))
+                    row().child(div().w(px(70.)).child(ui::title(format!("Lv {}", i + 1), px(22.)).text_color(p.text)))
                         .child(div().flex_1().text_sm().text_color(p.muted).child(kind))
                         .child(status(&id, have, cx))
                         .children(video(format!("lv-{i}"), l["streamedVideo"].as_str()))
@@ -261,7 +284,7 @@ impl Weapons {
                     let have = owned.as_ref().is_some_and(|o| o.chroma(s, w, i));
                     let name = ch["displayName"].as_str().unwrap_or("").to_string();
                     let swatch = ch["swatch"].as_str().unwrap_or("").to_string();
-                    row().child(div().size(px(28.)).rounded(px(6.)).overflow_hidden().child(ui::net_img(&swatch, px(28.), px(28.), cx)))
+                    row().child(div().size(px(34.)).rounded(px(2.)).overflow_hidden().border_1().border_color(if have { p.win } else { p.line2 }).child(ui::net_img(&swatch, px(32.), px(32.), cx)))
                         .child(div().flex_1().text_sm().child(name))
                         .child(status(&id, have, cx))
                         .children(video(format!("ch-{i}"), ch["streamedVideo"].as_str()))

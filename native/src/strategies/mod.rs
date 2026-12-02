@@ -293,7 +293,7 @@ impl Strategies {
 
     fn tools(&self, cx: &mut Context<Self>) -> Div {
         let p = pal(cx);
-        ui::card(cx)
+        ui::card_hot(cx)
             .child(ui::label("Tool", cx))
             .child(h_flex().flex_wrap().gap_1().children(TOOLS.iter().enumerate().map(|(i, (t, name))| {
                 let t = *t;
@@ -302,7 +302,7 @@ impl Strategies {
             })))
             .child(ui::label("Colour", cx))
             .child(h_flex().gap_1p5().children(COLORS.iter().enumerate().map(|(i, &c)| {
-                div().id(("col", i)).size(px(22.)).rounded_full().bg(board::color(c)).cursor_pointer()
+                div().id(("col", i)).size(px(22.)).rounded(px(2.)).bg(board::color(c)).cursor_pointer()
                     .border_2().border_color(if c == self.color { p.accent } else { p.line2 })
                     .on_click(cx.listener(move |this, _, _, cx| { this.color = c; cx.notify(); }))
             })))
@@ -317,7 +317,7 @@ impl Strategies {
                 agents.sort_by(|a, b| a.1.cmp(&b.1));
                 d.child(h_flex().flex_wrap().gap_1().children(agents.into_iter().map(|(id, _)| {
                     let pick = id.clone();
-                    div().id(SharedString::from(format!("ag-{id}"))).rounded(px(8.)).border_2().cursor_pointer()
+                    div().id(SharedString::from(format!("ag-{id}"))).rounded(px(2.)).border_2().cursor_pointer()
                         .border_color(if id == self.agent { p.accent } else { transparent_black() })
                         .on_click(cx.listener(move |this, _, _, cx| { this.agent = pick.clone(); cx.notify(); }))
                         .child(ui::agent_icon(&id, px(30.), cx))
@@ -339,16 +339,28 @@ impl Render for Strategies {
         items.extend(self.draft.clone());
         let steps = self.strategy().map(|s| s.steps.len()).unwrap_or(1);
 
-        let map_row = h_flex().flex_wrap().gap_1().children(all_maps.iter().enumerate().map(|(i, (id, name, _))| {
+        // Map picker: banner tiles (the map's list art), red rule under the open map.
+        let c = content(cx);
+        let p = pal(cx);
+        let art = |id: &str, k: &str| c.maps.get(id).and_then(|m| m[k].as_str()).unwrap_or("").to_string();
+        let splash = art(&self.map, "splash");
+        let map_row = h_flex().flex_wrap().gap_2().children(all_maps.iter().enumerate().map(|(i, (id, name, _))| {
+            let on = *id == self.map;
+            let banner = art(id, "listViewIcon");
             let id = id.clone();
-            let b = Button::new(("map", i)).label(name.clone()).small();
-            (if id == self.map { b.primary() } else { b.ghost() }).on_click(cx.listener(move |this, _, window, cx| {
-                if this.map != id {
-                    this.map = id.clone();
-                    let first = library::for_map(&this.lib, &this.map).first().copied();
-                    this.select(first, window, cx);
-                }
-            }))
+            div().id(("map", i)).relative().w(px(140.)).h(px(46.)).rounded(px(2.)).overflow_hidden().cursor_pointer().bg(p.surface)
+                .border_1().border_color(if on { p.accent } else { p.line }).hover(|s| s.border_color(p.accent.opacity(0.6)))
+                .child(div().absolute().inset_0().child(ui::net_img_cover(&banner, cx)))
+                .child(div().absolute().inset_0().bg(linear_gradient(90., linear_color_stop(p.bg.opacity(if on { 0.55 } else { 0.8 }), 0.), linear_color_stop(p.bg.opacity(if on { 0.05 } else { 0.45 }), 1.))))
+                .child(div().absolute().left(px(10.)).bottom(px(6.)).child(ui::title(name.clone(), px(22.)).text_color(if on { p.text } else { p.muted })))
+                .when(on, |d| d.child(div().absolute().bottom_0().left_0().w_full().h(px(3.)).bg(p.accent)))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    if this.map != id {
+                        this.map = id.clone();
+                        let first = library::for_map(&this.lib, &this.map).first().copied();
+                        this.select(first, window, cx);
+                    }
+                }))
         }));
 
         let board = board::render(&icon, items, self.bounds.clone(), size, cx)
@@ -377,14 +389,15 @@ impl Render for Strategies {
 
         let tools = self.tools(cx);
         let library = self.library(cx);
-        ui::scroll("strategies", ui::page_col("Strategies", Some("Plan executes and retakes on the minimap. Saved on this PC.".into()), Some(actions.into_any_element()), cx)
+        let page = ui::scroll("strategies", ui::page_col("Strategies", Some("Plan executes and retakes on the minimap. Saved on this PC.".into()), Some(actions.into_any_element()), cx)
             .child(map_row)
             .child(h_flex().gap_4().items_start()
                 .child(v_flex().gap_2().flex_none()
                     .child(div().w(size).child(Input::new(&self.name).disabled(self.cur.is_none())))
                     .child(board)
                     .child(step_bar))
-                .child(v_flex().w(px(300.)).flex_none().gap_3().child(tools).child(library))))
+                .child(v_flex().w(px(300.)).flex_none().gap_3().child(tools).child(library))));
+        ui::with_backdrop(ui::backdrop(&splash, 0.2, cx), page)
     }
 }
 

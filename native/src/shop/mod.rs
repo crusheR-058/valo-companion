@@ -3,7 +3,7 @@
 use crate::{
     api::VP,
     background::{api, shared},
-    collection::wish_star,
+    collection::{art_panel, section, tile, wish_star},
     content::{Content, content},
     progression::{item_info, left},
     rt::{self, Remote, load},
@@ -87,6 +87,10 @@ pub fn wish_hits(st: &Value, wishlist: &BTreeSet<String>, notified: &BTreeSet<St
     }).collect()
 }
 
+fn vp_icon(size: Pixels, cx: &mut App) -> AnyElement {
+    ui::net_img(&format!("https://media.valorant-api.com/currencies/{VP}/displayicon.png"), size, size, cx)
+}
+
 fn skin_of(c: &Content) -> impl Fn(&str) -> Option<(String, String)> + '_ {
     |id| c.skin(id).map(|(s, _)| (s["uuid"].as_str().unwrap_or("").to_lowercase(), s["displayName"].as_str().unwrap_or("").to_string()))
 }
@@ -106,34 +110,37 @@ impl Shop {
         let p = pal(cx);
         let info = c.bundles.get(b["DataAssetID"].as_str().unwrap_or(""));
         let name = info.and_then(|x| x["displayName"].as_str()).unwrap_or("Featured bundle").to_string();
-        let art = info.and_then(|x| x["displayIcon"].as_str()).unwrap_or("").to_string();
+        let art = info.and_then(|x| x["displayIcon2"].as_str().or(x["displayIcon"].as_str())).unwrap_or("").to_string();
         let (base, now) = bundle_total(b);
         let secs = self.secs(b["DurationRemainingInSeconds"].as_i64().unwrap_or(0));
         let items = bundle_items(b);
-        let hero = div().relative().h(px(220.)).rounded(px(16.)).overflow_hidden().bg(p.surface).border_1().border_color(p.line)
+        let hero = div().relative().h(px(300.)).w_full().rounded(px(2.)).overflow_hidden().bg(p.bg2).border_1().border_color(p.line2)
             .child(div().absolute().inset_0().child(ui::net_img_cover(&art, cx)))
-            .child(div().absolute().inset_0().bg(linear_gradient(0., linear_color_stop(p.bg.opacity(0.92), 0.), linear_color_stop(p.bg.opacity(0.), 0.6))))
-            .child(v_flex().absolute().bottom_0().left_0().p(px(22.)).gap_1()
-                .child(ui::label(format!("Featured bundle · {} left", left(secs)), cx))
-                .child(div().text_size(px(30.)).font_weight(FontWeight::BOLD).child(name))
-                .child(h_flex().gap_2().items_center()
-                    .child(div().text_lg().font_weight(FontWeight::SEMIBOLD).text_color(p.gilt).child(format!("{} VP", ui::thousands(now))))
-                    .when(base > now, |d| d.child(div().text_color(p.muted).line_through().child(ui::thousands(base)))
+            .child(div().absolute().inset_0().bg(linear_gradient(90., linear_color_stop(p.bg.opacity(0.92), 0.), linear_color_stop(p.bg.opacity(0.), 0.6))))
+            .child(div().absolute().inset_0().bg(linear_gradient(0., linear_color_stop(p.bg.opacity(0.85), 0.), linear_color_stop(p.bg.opacity(0.), 0.5))))
+            .child(ui::notch(p.accent, px(26.)))
+            .child(v_flex().absolute().bottom_0().left_0().p(px(28.)).gap_2()
+                .child(h_flex().gap_2().child(ui::pill("Featured bundle", p.accent)).child(ui::pill(format!("{} left", left(secs)), p.text)))
+                .child(ui::title(name, px(68.)).text_color(p.text))
+                .child(h_flex().gap_3().items_center()
+                    .child(vp_icon(px(24.), cx))
+                    .child(ui::title(ui::thousands(now), px(40.)).text_color(p.text))
+                    .when(base > now, |d| d.child(ui::title(ui::thousands(base), px(26.)).text_color(p.muted).line_through())
                         .child(ui::pill(format!("−{}%", (base - now) * 100 / base.max(1)), p.win)))));
         let rows: Vec<_> = items.into_iter().enumerate().map(|(j, (kind, id, amount, base, now))| {
             let (iname, icon) = item_info(&kind, &id, amount, &c);
             let videos = previews(&c, &id);
             h_flex().gap_3().items_center().py_1p5().border_b_1().border_color(p.line)
-                .child(div().w(px(90.)).h(px(40.)).flex().items_center().justify_center().child(ui::net_img(&icon, px(86.), px(38.), cx)))
-                .child(v_flex().flex_1().min_w_0()
-                    .child(div().text_sm().child(iname))
+                .child(div().w(px(120.)).flex_none().child(art_panel(px(52.), cx).child(ui::net_img(&icon, px(108.), px(42.), cx))))
+                .child(v_flex().flex_1().min_w_0().gap_1()
+                    .child(div().text_sm().font_weight(FontWeight::MEDIUM).child(iname))
                     .when(!videos.is_empty(), |d| d.child(h_flex().flex_wrap().gap_1().children(videos.into_iter().enumerate().map(|(k, (label, url))| {
                         Button::new(SharedString::from(format!("bv-{i}-{j}-{k}"))).label(format!("▶ {label}")).xsmall().ghost()
                             .on_click(move |_, _, cx| cx.open_url(&url))
                     })))))
-                .child(h_flex().gap_2().text_sm()
-                    .when(base > now, |d| d.child(div().text_color(p.muted).line_through().child(ui::thousands(base))))
-                    .child(div().text_color(if now == 0 { p.win } else { p.text }).child(if now == 0 { "Free".to_string() } else { format!("{} VP", ui::thousands(now)) })))
+                .child(h_flex().gap_2().items_center()
+                    .when(base > now, |d| d.child(div().text_sm().text_color(p.muted).line_through().child(ui::thousands(base))))
+                    .child(if now == 0 { ui::title("Free", px(22.)).text_color(p.win) } else { ui::title(format!("{} VP", ui::thousands(now)), px(22.)).text_color(p.text) }))
         }).collect();
         v_flex().gap_3().child(hero).child(ui::card(cx).child(ui::label("In this bundle", cx)).children(rows)).into_any_element()
     }
@@ -159,17 +166,20 @@ fn skin_tile(key: String, level: &str, cost: i64, was: Option<(i64, i64)>, cx: &
     let tier = skin["contentTierUuid"].as_str().map(|t| format!("https://media.valorant-api.com/contenttiers/{t}/displayicon.png"));
     let sid = skin["uuid"].as_str().unwrap_or("").to_string();
     let video = previews(&c, level).pop();
-    v_flex().w(px(240.)).gap_2().p(px(14.)).rounded(px(12.)).bg(p.surface).border_1().border_color(p.line)
-        .child(h_flex().justify_between().items_center()
-            .child(tier.map(|t| ui::net_img(&t, px(20.), px(20.), cx)).unwrap_or_else(|| div().into_any_element()))
-            .child(wish_star(&sid, cx)))
-        .child(div().h(px(76.)).flex().items_center().justify_center().child(ui::net_img(&img, px(210.), px(70.), cx)))
-        .child(div().font_weight(FontWeight::MEDIUM).child(skin["displayName"].as_str().unwrap_or("").to_string()))
-        .child(h_flex().gap_2().items_center()
-            .child(div().font_weight(FontWeight::SEMIBOLD).text_color(p.gilt).child(format!("{} VP", ui::thousands(cost))))
-            .children(was.map(|(old, pct)| h_flex().gap_2().child(div().text_sm().text_color(p.muted).line_through().child(ui::thousands(old))).child(ui::pill(format!("−{pct}%"), p.win))))
-            .child(div().flex_1())
-            .children(video.map(|(_, url)| Button::new(SharedString::from(key)).label("▶ Preview").xsmall().ghost().on_click(move |_, _, cx| cx.open_url(&url)))))
+    let name = skin["displayName"].as_str().unwrap_or("").to_string();
+    tile(px(250.), cx)
+        .child(art_panel(px(150.), cx)
+            .child(ui::net_img(&img, px(222.), px(96.), cx))
+            .children(tier.map(|t| div().absolute().top(px(8.)).left(px(8.)).child(ui::net_img(&t, px(22.), px(22.), cx))))
+            .child(div().absolute().top(px(4.)).right(px(4.)).child(wish_star(&sid, cx))))
+        .child(v_flex().p(px(14.)).gap_2()
+            .child(ui::title(name, px(24.)).text_color(p.text).truncate())
+            .child(h_flex().gap_2().items_center()
+                .child(vp_icon(px(18.), cx))
+                .child(ui::title(ui::thousands(cost), px(30.)).text_color(p.text))
+                .children(was.map(|(old, pct)| h_flex().gap_2().items_center().child(div().text_sm().text_color(p.muted).line_through().child(ui::thousands(old))).child(ui::pill(format!("−{pct}%"), p.win))))
+                .child(div().flex_1())
+                .children(video.map(|(_, url)| Button::new(SharedString::from(key)).label("▶ Preview").xsmall().ghost().on_click(move |_, _, cx| cx.open_url(&url))))))
         .into_any_element()
 }
 
@@ -180,10 +190,10 @@ impl Render for Shop {
         let page = ui::page_col("Shop", None, Some(actions), cx);
         let wallet = match &self.wallet {
             Remote::Ready(w) => h_flex().gap_3().children([(VP, "VP"), (crate::api::RADIANITE, "Radianite"), (crate::api::KC, "Kingdom Credits")].map(|(id, label)| {
-                h_flex().gap_2().items_center().px_3().py_1p5().rounded(px(10.)).bg(p.surface).border_1().border_color(p.line)
+                h_flex().gap_2().items_center().px_3().py_1p5().rounded(px(2.)).bg(p.surface.opacity(0.88)).border_1().border_color(p.line)
                     .child(ui::net_img(&format!("https://media.valorant-api.com/currencies/{id}/displayicon.png"), px(18.), px(18.), cx))
-                    .child(div().font_weight(FontWeight::SEMIBOLD).child(ui::thousands(w["Balances"][id].as_i64().unwrap_or(0))))
-                    .child(ui::muted(label, cx))
+                    .child(ui::title(ui::thousands(w["Balances"][id].as_i64().unwrap_or(0)), px(24.)).text_color(p.text))
+                    .child(ui::label(label, cx))
             })).into_any_element(),
             _ => div().into_any_element(),
         };
@@ -197,10 +207,10 @@ impl Render for Shop {
         let offers: Vec<AnyElement> = daily["SingleItemStoreOffers"].as_array().into_iter().flatten().enumerate().map(|(i, o)| {
             skin_tile(format!("d-{i}"), o["Rewards"][0]["ItemID"].as_str().unwrap_or(""), o["Cost"][VP].as_i64().unwrap_or(0), None, cx)
         }).collect();
-        let head = |t: &str, sub: String, cx: &App| h_flex().gap_3().items_end().child(div().text_lg().font_weight(FontWeight::SEMIBOLD).child(t.to_string())).child(ui::muted(sub, cx));
+        let head = |t: &str, sub: String, cx: &App| section(t.to_string(), Some(sub), cx);
         let mut body = page.child(wallet).children(bundles)
             .child(head("Daily offers", format!("refreshes in {}", left(daily_left)), cx))
-            .child(h_flex().flex_wrap().gap_3().children(offers));
+            .child(h_flex().flex_wrap().items_start().gap_3().children(offers));
         if let Some(night) = st["BonusStore"]["BonusStoreOffers"].as_array().filter(|n| !n.is_empty()) {
             let ends = self.secs(st["BonusStore"]["BonusStoreRemainingDurationInSeconds"].as_i64().unwrap_or(0));
             let revealed = notes(cx).revealed.clone();
@@ -211,15 +221,20 @@ impl Render for Shop {
                     skin_tile(format!("n-{i}"), o["Offer"]["Rewards"][0]["ItemID"].as_str().unwrap_or(""), o["DiscountCosts"][VP].as_i64().unwrap_or(0),
                         Some((was, o["DiscountPercent"].as_i64().unwrap_or(0))), cx)
                 } else {
-                    v_flex().id(("night", i)).w(px(240.)).h(px(206.)).items_center().justify_center().gap_2().rounded(px(12.)).cursor_pointer()
-                        .bg(p.surface2).border_1().border_color(p.accent.opacity(0.35)).hover(|s| s.border_color(p.accent))
-                        .child(div().text_size(px(44.)).font_weight(FontWeight::BOLD).text_color(p.accent).child("?"))
-                        .child(ui::muted("Click to reveal", cx))
+                    // Sealed card: face-down until clicked.
+                    v_flex().id(("night", i)).relative().w(px(250.)).h(px(260.)).overflow_hidden().items_center().justify_center().gap_2()
+                        .rounded(px(2.)).cursor_pointer().border_1().border_color(p.accent.opacity(0.35))
+                        .bg(linear_gradient(160., linear_color_stop(p.surface2, 0.), linear_color_stop(p.bg2, 1.)))
+                        .hover(|s| s.border_color(p.accent))
+                        .child(ui::notch(p.accent, px(26.)))
+                        .child(ui::title("?", px(96.)).text_color(p.accent))
+                        .child(ui::label("Sealed · click to reveal", cx))
+                        .child(div().absolute().bottom_0().left_0().w_full().h(px(3.)).bg(p.accent))
                         .on_click(move |_, _, cx| update_notes(cx, |n| { n.revealed.insert(id.clone()); }))
                         .into_any_element()
                 }
             }).collect();
-            body = body.child(head("Night Market", format!("ends in {}", left(ends)), cx)).child(h_flex().flex_wrap().gap_3().children(cards));
+            body = body.child(head("Night Market", format!("ends in {}", left(ends)), cx)).child(h_flex().flex_wrap().items_start().gap_3().children(cards));
         }
         ui::scroll("shop", body)
     }
