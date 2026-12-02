@@ -156,23 +156,30 @@ impl Render for Chat {
             Remote::Failed(e) => ui::muted(e.clone(), cx).into_any_element(),
             Remote::Ready(_) if list.is_empty() => ui::muted("No conversations yet.", cx).into_any_element(),
             Remote::Ready(_) =>
-            v_flex().gap_1().children(list.iter().enumerate().map(|(i, c)| {
+            v_flex().gap(px(2.)).children(list.iter().enumerate().map(|(i, c)| {
                 let cid = c["cid"].as_str().unwrap_or("").to_string();
                 let unread = c["unread_count"].as_i64().unwrap_or(0);
                 let active = sel.as_deref() == Some(cid.as_str());
-                h_flex().id(("conv", i)).gap_2().px_3().py_2().cursor_pointer().border_l(px(3.))
-                    .font_family(ui::LABEL).font_weight(FontWeight::SEMIBOLD).text_size(px(13.))
-                    .when(active, |d| d.border_color(p.accent).text_color(p.text)
-                        .bg(linear_gradient(90., linear_color_stop(p.accent.opacity(0.22), 0.), linear_color_stop(p.accent.opacity(0.), 1.))))
-                    .when(!active, |d| d.border_color(gpui::transparent_black()).text_color(p.muted).hover(|s| s.bg(p.surface).text_color(p.text)))
+                let name = conversation_name(c, &friends);
+                let kind = if c["type"] == "chat" { "Direct message" } else { "Group" };
+                h_flex().id(("conv", i)).gap(px(12.)).items_center().px(px(8.)).py(px(8.)).rounded(px(8.)).cursor_pointer()
+                    .when(active, |d| d.bg(p.surface2))
+                    .when(!active, |d| d.hover(|s| s.bg(p.surface2.opacity(0.5))))
                     .on_click(cx.listener(move |this, _, _, cx| this.open(cid.clone(), cx)))
-                    .child(div().flex_1().overflow_hidden().truncate().child(conversation_name(c, &friends).to_uppercase()))
-                    .when(unread > 0, |d| d.child(div().px_1p5().bg(p.accent).text_color(p.accent_ink).text_xs().child(unread.to_string())))
+                    .child(initial(&name, active, cx))
+                    .child(v_flex().flex_1().min_w_0().gap(px(1.))
+                        .child(div().font_weight(FontWeight::SEMIBOLD).text_size(px(14.)).text_color(p.text).truncate().child(name))
+                        .child(div().text_size(px(12.)).text_color(p.muted).child(kind)))
+                    .when(unread > 0, |d| d.child(div().px(px(7.)).py(px(1.)).rounded_full().bg(p.accent).text_color(p.accent_ink)
+                        .font_weight(FontWeight::BOLD).text_size(px(11.)).child(unread.to_string())))
             })).into_any_element(),
         };
 
         let main = match (&self.cid, title) {
-            (None, _) => ui::card(cx).flex_1().items_center().justify_center().child(ui::muted("Pick a conversation to read and reply.", cx)).into_any_element(),
+            (None, _) => ui::card(cx).flex_1().h_full().items_center().justify_center().gap(px(10.))
+                .child(svg().path("icons/k-chat.svg").size(px(24.)).text_color(p.faint))
+                .child(ui::title("Pick a conversation", px(20.)).text_color(p.text))
+                .child(ui::muted("Read and reply to friends, your party and match chat.", cx)).into_any_element(),
             (Some(cid), title) => {
                 let cid = cid.clone();
                 let me = shared(cx).overview.ready().and_then(|o| o["puuid"].as_str()).unwrap_or("").to_string();
@@ -188,40 +195,56 @@ impl Render for Chat {
                         // Messages from the same person within 5 minutes form one group.
                         let first = prev.is_none_or(|q| q["puuid"] != m["puuid"] || time_of(m) - time_of(q) > 300_000);
                         let mine = m["puuid"] == me.as_str();
-                        // Square bubble; yours carry a red left bar. Consecutive lines of a group share one look.
-                        v_flex().max_w(relative(0.8)).px_3().py_1().border_l(px(3.))
-                            .when(mine, |d| d.self_end().border_color(p.accent)
-                                .bg(linear_gradient(90., linear_color_stop(p.accent.opacity(0.16), 0.), linear_color_stop(p.surface2, 1.))))
-                            .when(!mine, |d| d.self_start().border_color(p.line2).bg(p.surface2))
-                            .when(first, |d| d.mt_2().pt_1p5().child(h_flex().gap_2().items_baseline()
-                                .child(div().font_family(ui::LABEL).text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(if mine { p.accent } else { p.gilt })
-                                    .child(sender(m, &me, &cid, &friends, live.as_ref(), agent_name).to_uppercase()))
-                                .child(div().text_xs().text_color(p.faint).child(clock(time_of(m))))))
-                            .child(div().text_sm().text_color(p.text).child(m["body"].as_str().unwrap_or("").to_string()))
+                        // Rounded bubble, yours on the right with a red tint. Consecutive lines of a group share one look.
+                        v_flex().max_w(relative(0.75)).px(px(12.)).py(px(7.)).rounded(px(10.)).border_1()
+                            .when(mine, |d| d.self_end().border_color(p.accent.opacity(0.3)).bg(p.accent.opacity(0.12)))
+                            .when(!mine, |d| d.self_start().border_color(p.line).bg(p.surface2))
+                            .when(first, |d| d.mt_2().child(h_flex().gap_2().items_baseline().pb(px(2.))
+                                .child(div().text_size(px(12.)).font_weight(FontWeight::BOLD).text_color(if mine { p.accent } else { p.text })
+                                    .child(sender(m, &me, &cid, &friends, live.as_ref(), agent_name)))
+                                .child(div().font_family(ui::MONO).text_size(px(11.)).text_color(p.faint).child(clock(time_of(m))))))
+                            .child(div().text_size(px(14.)).text_color(p.text).child(m["body"].as_str().unwrap_or("").to_string()))
                     })).into_any_element(),
                     Remote::Loading => ui::muted("Loading…", cx).into_any_element(),
                     Remote::Failed(e) => ui::muted(e.clone(), cx).into_any_element(),
                 };
                 let name = title.unwrap_or_else(|| "Conversation".into());
-                ui::card_hot(cx).flex_1().h_full().gap_3()
-                    .child(h_flex().gap_2().items_center().pb_2().border_b_1().border_color(p.line)
-                        .child(div().w(px(3.)).h(px(22.)).bg(p.accent))
-                        .child(ui::title(name, px(28.)).text_color(p.text)))
-                    .child(div().id("chat-history").flex_1().overflow_y_scroll().track_scroll(&self.scroll).child(history))
-                    .child(h_flex().gap_2()
+                let kind = if is_game_chat(&cid) { "Match chat · players who hide their name show as their agent" } else { "Conversation" };
+                ui::card(cx).flex_1().h_full().p_0().gap_0()
+                    .child(h_flex().gap(px(12.)).items_center().px(px(20.)).py(px(14.))
+                        .child(initial(&name, true, cx))
+                        .child(v_flex().gap(px(1.))
+                            .child(ui::title(name, px(18.)).text_color(p.text))
+                            .child(div().text_size(px(12.)).text_color(p.muted).child(kind))))
+                    .child(ui::rule(cx))
+                    .child(div().id("chat-history").flex_1().min_h_0().px(px(20.)).py(px(12.)).overflow_y_scroll().track_scroll(&self.scroll).child(history))
+                    .child(ui::rule(cx))
+                    .child(h_flex().gap_2().px(px(16.)).py(px(12.))
                         .child(div().flex_1().child(Input::new(&self.input)))
                         .child(Button::new("send").primary().label("Send").on_click(cx.listener(|this, _, w, cx| this.send(w, cx)))))
                     .into_any_element()
             }
         };
 
-        ui::page_col("Chat", None, None, cx).size_full()
-            .child(h_flex().flex_1().min_h_0().gap_4().items_start()
-                .child(v_flex().w(px(260.)).h_full().gap_2()
-                    .child(div().px_1().child(ui::label("Conversations", cx)))
-                    .child(div().id("convs").flex_1().min_h_0().overflow_y_scroll().child(side)))
+        let count = list.len();
+        ui::page_col("Chat", Some("Messages from the Riot Client, read and sent from here.".into()), None, cx).size_full()
+            .child(h_flex().flex_1().min_h_0().gap(px(16.)).items_start()
+                .child(ui::card(cx).w(px(360.)).h_full().p_0().gap_0()
+                    .child(h_flex().justify_between().px(px(16.)).py(px(14.)).text_size(px(12.)).text_color(p.muted)
+                        .child(div().font_weight(FontWeight::BOLD).text_size(px(15.)).text_color(p.text).child("Conversations"))
+                        .child(div().font_family(ui::MONO).child(count.to_string())))
+                    .child(ui::rule(cx))
+                    .child(div().id("convs").flex_1().min_h_0().p(px(8.)).overflow_y_scroll().child(side)))
                 .child(div().flex_1().h_full().flex().child(main)))
     }
+}
+
+/// Round initial for a conversation; red ring when it is the open one.
+fn initial(name: &str, on: bool, cx: &App) -> Div {
+    let p = pal(cx);
+    div().size(px(36.)).flex_none().rounded_full().bg(p.bg2).border_1().border_color(if on { p.accent } else { p.line2 })
+        .flex().items_center().justify_center().font_weight(FontWeight::BOLD).text_size(px(14.)).text_color(p.text)
+        .child(name.chars().next().unwrap_or('?').to_uppercase().to_string())
 }
 
 /// Unread count per conversation from the last alert poll; `None` until the first one.

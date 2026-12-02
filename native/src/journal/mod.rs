@@ -207,48 +207,75 @@ impl Journal {
             .filter(|e| self.filter.as_ref().is_none_or(|t| e.tags.contains(t))).collect();
         entries.sort_by(|a, b| b.date_ms.cmp(&a.date_ms));
 
-        let names: Vec<&str> = std::iter::once("All").chain(tags.iter().map(String::as_str)).collect();
+        // Toolbar: tag filter tabs, then a thin rule and a summary strip.
+        let names: Vec<String> = std::iter::once("All".to_string()).chain(tags.iter().cloned()).collect();
         let selected = self.filter.as_ref().and_then(|f| tags.iter().position(|t| t == f)).map(|i| i + 1).unwrap_or(0);
-        let this = cx.entity().downgrade();
-        let tag_list = tags.clone();
-        let filter = (!tags.is_empty()).then(|| ui::segmented("tags", &names, selected, move |i, _, cx| {
-            let f = i.checked_sub(1).and_then(|i| tag_list.get(i).cloned());
-            this.update(cx, |v, cx| { v.filter = f; cx.notify(); }).ok();
-        }).flex_wrap());
+        let tabs = h_flex().flex_wrap().gap_1().children(names.into_iter().enumerate().map(|(i, name)| {
+            let on = i == selected;
+            let f = i.checked_sub(1).and_then(|i| tags.get(i).cloned());
+            h_flex().id(("tag", i)).px(px(12.)).py(px(6.)).rounded(px(7.)).cursor_pointer()
+                .text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).text_color(if on { p.text } else { p.muted })
+                .when(on, |d| d.bg(p.surface2)).when(!on, |d| d.hover(|s| s.text_color(p.text)))
+                .on_click(cx.listener(move |this, _, _, cx| { this.filter = f.clone(); cx.notify(); }))
+                .child(name)
+        }));
+        let (n, avg) = (self.book.entries.len(), self.book.entries.iter().filter(|e| e.mood > 0).map(|e| e.mood as f32).sum::<f32>());
+        let rated = self.book.entries.iter().filter(|e| e.mood > 0).count();
+        let strip = format!("{} SHOWN · {n} ENTRIES · {} TAGS{}", entries.len(), tags.len(),
+            if rated > 0 { format!(" · AVG MOOD {:.1}", avg / rated as f32) } else { String::new() });
+        let toolbar = (n > 0).then(|| ui::card(cx).p(px(12.)).gap(px(10.))
+            .child(tabs)
+            .child(ui::rule(cx))
+            .child(div().px_1().font_family(ui::MONO).text_size(px(12.)).text_color(p.muted).child(strip)));
 
         let body = if self.book.entries.is_empty() {
-            ui::card_hot(cx).items_center().py(px(40.))
-                .child(ui::title("No entries yet", px(34.)).text_color(p.text))
+            ui::card(cx).items_center().py(px(44.)).gap(px(10.))
+                .child(svg().path("icons/k-journal.svg").size(px(24.)).text_color(p.faint))
+                .child(ui::title("No entries yet", px(22.)).text_color(p.text))
                 .child(ui::muted("Write down what happened in a match while it's fresh. Open a match in History and choose \"Add to journal\", or start a blank entry.", cx))
                 .into_any_element()
         } else {
-            v_flex().gap_2().children(entries.into_iter().enumerate().map(|(i, e)| {
+            v_flex().gap(px(12.)).children(entries.into_iter().enumerate().map(|(i, e)| {
                 let entry = e.clone();
                 let preview: String = e.notes.lines().find(|l| !l.trim().is_empty()).unwrap_or("").chars().take(140).collect();
                 let mc = mood_color(e.mood, cx);
-                ui::card(cx).id(("entry", i)).pl(px(20.)).cursor_pointer().hover(|s| s.bg(p.surface2))
+                ui::card(cx).id(("entry", i)).flex_row().items_center().gap(px(18.)).pl(px(22.)).overflow_hidden().cursor_pointer().hover(|s| s.border_color(p.line2))
                     .on_click(cx.listener(move |this, _, window, cx| { this.edit(entry.clone(), false, window, cx); cx.notify(); }))
                     .child(div().absolute().left_0().top_0().bottom_0().w(px(3.)).bg(mc))
-                    .child(h_flex().gap_3().items_center()
-                        .child(ui::title(e.title.clone(), px(24.)).flex_1().min_w_0().truncate().text_color(p.text))
-                        .when(e.video.is_some(), |d| d.child(ui::pill("Video", p.muted)))
-                        .when(e.match_id.is_some(), |d| d.child(ui::pill("Match", p.muted)))
-                        .child(mood_pips(e.mood, cx))
-                        .child(div().w(px(140.)).flex().justify_end().child(ui::label(crate::history::date(e.date_ms), cx))))
-                    .when(!preview.is_empty(), |d| d.child(ui::muted(preview, cx)))
-                    .when(!e.tags.is_empty(), |d| d.child(h_flex().gap_1().flex_wrap().children(e.tags.iter().map(|t| ui::pill(t.clone(), p.accent)))))
+                    .child(v_flex().flex_1().min_w_0().gap(px(6.))
+                        .child(h_flex().gap_2().items_center()
+                            .when(e.match_id.is_some(), |d| d.child(ui::pill("Match", p.muted)))
+                            .when(e.video.is_some(), |d| d.child(ui::pill("Video", p.muted)))
+                            .child(div().text_size(px(12.)).text_color(p.muted).child(crate::history::date(e.date_ms))))
+                        .child(ui::title(e.title.clone(), px(20.)).min_w_0().truncate().text_color(p.text))
+                        .when(!preview.is_empty(), |d| d.child(div().text_size(px(13.)).text_color(p.muted).truncate().child(preview)))
+                        .when(!e.tags.is_empty(), |d| d.child(h_flex().gap_1().flex_wrap().children(e.tags.iter().map(|t| ui::pill(t.clone(), p.accent))))))
+                    .child(div().w(px(1.)).h(px(44.)).bg(p.line))
+                    .child(v_flex().items_center().gap(px(6.)).min_w(px(72.))
+                        .child(div().font_weight(FontWeight::SEMIBOLD).text_size(px(10.)).text_color(p.muted).child("MOOD"))
+                        .child(mood_pips(e.mood, cx)))
+                    .child(svg().path("icons/chevron-right.svg").size(px(16.)).text_color(p.faint))
             })).into_any_element()
         };
-        ui::scroll("journal", ui::page_col("Journal", Some("Your notes on each match. Saved on this device only.".into()), Some(new.into_any_element()), cx)
-            .children(filter)
-            .child(body))
+        ui::scroll("journal", ui::page_head(Some("Match notes"), "Journal", Some("Your notes on each match. Saved on this device only.".into()), Some(new.into_any_element()), cx)
+            .child(v_flex().gap(px(16.)).children(toolbar).child(body)))
     }
 }
 
-/// Mood as five square pips, the first `m` lit.
+/// Mood as five round pips, the first `m` lit.
 fn mood_pips(m: u8, cx: &App) -> Div {
     let (p, c) = (pal(cx), mood_color(m, cx));
-    h_flex().gap(px(3.)).children((1..=5u8).map(|i| div().size(px(8.)).bg(if i <= m { c } else { p.line2 })))
+    h_flex().gap(px(4.)).children((1..=5u8).map(|i| div().size(px(8.)).rounded_full().bg(if i <= m { c } else { p.line2 })))
+}
+
+/// Editor row, settings style: bold name and muted hint on the left, the control on the right, a rule above.
+fn field_row(name: &str, hint: &str, control: impl IntoElement, cx: &App) -> Div {
+    let p = pal(cx);
+    h_flex().gap(px(24.)).items_start().py(px(16.)).border_t_1().border_color(p.line)
+        .child(v_flex().w(px(220.)).flex_none().gap(px(3.))
+            .child(div().font_weight(FontWeight::SEMIBOLD).text_size(px(14.)).text_color(p.text).child(name.to_string()))
+            .child(div().text_size(px(13.)).text_color(p.muted).child(hint.to_string())))
+        .child(div().flex_1().min_w_0().child(control))
 }
 
 fn mood_color(m: u8, cx: &App) -> Hsla {
@@ -270,31 +297,31 @@ fn editor(ed: &Editor, cx: &mut Context<Journal>) -> impl IntoElement + use<> {
         }))
         .child(Button::new("cancel").label("Cancel").ghost().on_click(cx.listener(|this, _, _, cx| { this.editor = None; cx.notify(); })))
         .child(Button::new("save").label("Save").primary().on_click(cx.listener(|this, _, _, cx| { this.save(cx); cx.notify(); })));
-    let field = |name: &'static str, cx: &App| ui::label(name, cx);
-    ui::scroll("journal-edit", ui::page_col(if ed.is_new { "New entry" } else { "Edit entry" }, None, Some(actions.into_any_element()), cx)
+    let title = if ed.is_new { "New entry" } else { "Edit entry" };
+    ui::scroll("journal-edit", ui::page_head(Some("Journal"), title, Some("Saved on this device when you press Save.".into()), Some(actions.into_any_element()), cx)
+        .child(v_flex().gap(px(16.))
         .children(ed.entry.match_id.clone().map(|id| {
-            ui::card(cx).flex_row().items_center().gap_3().pl(px(20.))
+            ui::card(cx).flex_row().items_center().gap(px(16.)).pl(px(22.)).overflow_hidden()
                 .child(div().absolute().left_0().top_0().bottom_0().w(px(3.)).bg(p.accent))
-                .child(v_flex().flex_1().gap_1()
-                    .child(ui::label("Match", cx))
-                    .child(ui::title(ed.match_line.clone().unwrap_or("Loading match…".into()), px(24.)).text_color(p.text)))
-                .child(Button::new("open-match").label("Open match").small().ghost()
+                .child(v_flex().flex_1().gap(px(4.))
+                    .child(h_flex().child(ui::pill("Match", p.accent)))
+                    .child(ui::title(ed.match_line.clone().unwrap_or("Loading match…".into()), px(20.)).text_color(p.text)))
+                .child(Button::new("open-match").label("Open match").small()
                     .on_click(move |_, _, cx| navigate(cx, PageId::History, Some(id.clone()))))
         }))
-        .child(ui::card_hot(cx).gap_3()
-            .child(field("Title", cx)).child(Input::new(&ed.title))
-            .child(field("Notes", cx)).child(Textarea::new(&ed.notes).h(px(220.)))
-            .child(field("Tags", cx)).child(Input::new(&ed.tags))
-            .child(h_flex().gap_3().items_center().child(field("Mood", cx)).child(mood)
-                .child(mood_pips(ed.entry.mood, cx))
-                .child(ui::muted("1 awful · 5 great", cx)))
-            .child(field("Video", cx))
-            .child(h_flex().gap_2().items_center()
+        .child(ui::card(cx).p(px(28.)).gap_0()
+            .child(v_flex().gap(px(4.)).pb(px(20.))
+                .child(ui::title("Entry", px(22.)).text_color(p.text))
+                .child(div().text_size(px(13.)).text_color(p.muted).child("What happened, how it felt, and what to try next time.")))
+            .child(field_row("Title", "A short name for this entry.", Input::new(&ed.title), cx))
+            .child(field_row("Notes", "What went well, what to work on.", Textarea::new(&ed.notes).h(px(220.)), cx))
+            .child(field_row("Tags", "Comma separated, to filter the list later.", Input::new(&ed.tags), cx))
+            .child(field_row("Mood", "1 awful · 5 great.", h_flex().gap_3().items_center().child(mood).child(mood_pips(ed.entry.mood, cx)), cx))
+            .child(field_row("Video", "Opens in your default player. KRYPTIX only stores its path.", h_flex().gap_2().items_center()
                 .child(div().flex_1().child(Input::new(&ed.video)))
                 .child(Button::new("browse").label("Browse…").small().on_click(cx.listener(|this, _, window, cx| this.browse_video(window, cx))))
                 .child(Button::new("play").label("Open video").small()
-                    .on_click(move |_, window, cx| { let v = video.read(cx).value().to_string(); open_video(&v, window, cx); })))
-            .child(div().text_xs().text_color(p.faint).child("The video opens in your default player. KRYPTIX only stores its path."))))
+                    .on_click(move |_, window, cx| { let v = video.read(cx).value().to_string(); open_video(&v, window, cx); })), cx)))))
 }
 
 /// App-start hook (background polls, windows, tray…). Called once from main.

@@ -54,56 +54,92 @@ pub fn view(_arg: Option<String>, _window: &mut Window, cx: &mut App) -> AnyView
 
 struct Page { filter: usize }
 
-const FILTERS: [&str; 4] = ["All", "Added", "Removed", "Renamed"];
+/// Filter tab: label, Lucide icon, kind shown.
+const FILTERS: [(&str, &str, Option<Kind>); 4] = [
+    ("All", "inbox", None), ("Added", "plus", Some(Kind::Added)),
+    ("Removed", "minus", Some(Kind::Removed)), ("Renamed", "replace", Some(Kind::Renamed)),
+];
 
 fn when(ms: i64) -> String { if ui::now_ms() - ms < 60_000 { "just now".into() } else { ui::ago(ms) } }
+
+fn icon(name: &str, size: Pixels, color: Hsla) -> Svg {
+    svg().path(format!("icons/{name}.svg")).size(size).text_color(color).flex_none()
+}
 
 impl Render for Page {
     fn render(&mut self, _w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = pal(cx);
         let a = cx.global::<Activity>();
-        let want = [None, Some(Kind::Added), Some(Kind::Removed), Some(Kind::Renamed)][self.filter];
+        let want = FILTERS[self.filter].2;
         let events: Vec<_> = a.log.events.iter().rev().filter(|e| want.is_none_or(|k| e.kind == k)).cloned().collect();
         let tracking = a.log.snapshot.as_ref().map(|s| s.len());
-        let me = cx.entity();
-        let chips = ui::segmented("activity-filter", &FILTERS, self.filter, move |i, _, cx| me.update(cx, |this, cx| { this.filter = i; cx.notify(); }));
         let sub = match tracking {
             Some(n) => format!("Watching {n} friends on this account. Changes are saved on this PC."),
             None => "Sign in to the Riot Client once to start recording changes to your friend list.".into(),
         };
-        let count = |k: Kind| a.log.events.iter().filter(|e| e.kind == k).count().to_string();
-        let totals = ui::card_hot(cx).flex_row().gap(px(40.))
-            .child(ui::stat("Added", count(Kind::Added), cx))
-            .child(ui::stat("Removed", count(Kind::Removed), cx))
-            .child(ui::stat("Renamed", count(Kind::Renamed), cx))
-            .child(ui::stat("Watching", tracking.map_or("–".into(), |n| n.to_string()), cx));
+        let count = |k: Option<Kind>| a.log.events.iter().filter(|e| k.is_none_or(|k| e.kind == k)).count();
+        let kpis = ui::kpis(vec![
+            (count(Some(Kind::Added)).to_string().into(), "Added".into()),
+            (count(Some(Kind::Removed)).to_string().into(), "Removed".into()),
+            (count(Some(Kind::Renamed)).to_string().into(), "Renamed".into()),
+            (tracking.map_or("–".into(), |n| n.to_string()).into(), "Watching".into()),
+        ], cx);
+
+        // Toolbar: filter tabs with counts.
+        let tabs = h_flex().gap_1().p(px(4.)).rounded(px(10.)).bg(p.bg2).border_1().border_color(p.line)
+            .children(FILTERS.iter().enumerate().map(|(i, (name, ic, k))| {
+                let on = i == self.filter;
+                let tint = match k { Some(Kind::Added) => p.win, Some(Kind::Removed) => p.loss, Some(Kind::Renamed) => p.gilt, None => p.muted };
+                h_flex().id(("activity-filter", i)).gap(px(8.)).items_center().px(px(12.)).py(px(7.)).rounded(px(7.)).cursor_pointer()
+                    .text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).text_color(if on { p.text } else { p.muted })
+                    .when(on, |d| d.bg(p.surface2))
+                    .when(!on, |d| d.hover(|s| s.text_color(p.text)))
+                    .on_click(cx.listener(move |this, _, _, cx| { this.filter = i; cx.notify(); }))
+                    .child(icon(ic, px(14.), if on { p.text } else { p.muted }))
+                    .child(name.to_string())
+                    .child(div().font_family(ui::MONO).text_size(px(12.)).text_color(tint).child(count(*k).to_string()))
+            }));
+        let toolbar = ui::card(cx).p(px(12.)).flex_row().items_center().justify_between()
+            .child(tabs)
+            .child(div().pr_2().font_family(ui::MONO).text_size(px(12.)).text_color(p.faint).child(format!("{} SHOWN", events.len())));
+
         let body = if events.is_empty() {
-            ui::card(cx).child(ui::muted(if a.log.events.is_empty() {
-                "Nothing yet. New friends, removed friends and name changes show up here from now on."
-            } else { "No events of this kind." }, cx)).into_any_element()
+            ui::card(cx).py(px(28.)).items_center()
+                .child(icon("k-friends", px(22.), p.faint))
+                .child(ui::muted(if a.log.events.is_empty() {
+                    "Nothing yet. New friends, removed friends and name changes show up here from now on."
+                } else { "No events of this kind." }, cx)).into_any_element()
         } else {
-            // Timeline: time on the left, a vertical rail with a square marker per event, the event on the right.
-            v_flex().children(events.into_iter().map(|e| {
-                let (tag, color) = match e.kind { Kind::Added => ("Added", p.win), Kind::Removed => ("Removed", p.loss), Kind::Renamed => ("Renamed", p.gilt) };
-                let text = match (&e.kind, &e.old) {
-                    (Kind::Renamed, Some(old)) => h_flex().gap_2().items_baseline()
-                        .child(div().text_color(p.muted).line_through().child(old.clone()))
-                        .child(div().text_color(p.faint).child("→"))
-                        .child(ui::title(e.name.clone(), px(22.)).text_color(p.text)),
-                    _ => h_flex().child(ui::title(e.name.clone(), px(22.)).text_color(if e.kind == Kind::Removed { p.muted } else { p.text })),
+            // Timeline: a thin rail with a dot per event, the event card on the right.
+            v_flex().gap(px(12.)).children(events.into_iter().map(|e| {
+                let (tag, ic, color, says) = match e.kind {
+                    Kind::Added => ("Friend added", "plus", p.win, "is now on your friend list."),
+                    Kind::Removed => ("Friend removed", "minus", p.loss, "is no longer on your friend list."),
+                    Kind::Renamed => ("Name changed", "replace", p.gilt, "is the new name."),
                 };
-                h_flex().items_stretch()
-                    .child(div().w(px(84.)).pt(px(18.)).pr_3().flex_none().text_right().child(ui::label(when(e.at_ms), cx)))
-                    .child(div().w(px(24.)).flex_none().relative()
-                        .child(div().absolute().top_0().bottom_0().left(px(11.)).w(px(2.)).bg(p.line2))
-                        .child(div().absolute().top(px(19.)).left(px(6.)).size(px(12.)).bg(color).border_2().border_color(p.bg)))
-                    .child(div().flex_1().py(px(5.)).child(ui::card(cx).flex_row().items_center().gap_3().py(px(10.))
-                        .child(div().absolute().left_0().top_0().bottom_0().w(px(3.)).bg(color))
-                        .child(div().w(px(84.)).child(ui::pill(tag, color)))
-                        .child(text.flex_1())))
+                let name = div().font_weight(FontWeight::BOLD).text_size(px(15.)).text_color(color).child(e.name.clone());
+                let line = match (&e.kind, &e.old) {
+                    (Kind::Renamed, Some(old)) => h_flex().gap_2().items_baseline()
+                        .child(div().text_size(px(14.)).text_color(p.muted).line_through().child(old.clone()))
+                        .child(icon("arrow-right", px(13.), p.faint))
+                        .child(name),
+                    _ => h_flex().gap(px(6.)).items_baseline().child(name).child(div().text_size(px(14.)).text_color(p.muted).child(says)),
+                };
+                h_flex().items_stretch().gap(px(14.))
+                    .child(div().w(px(12.)).flex_none().relative()
+                        .child(div().absolute().top(px(-12.)).bottom_0().left(px(5.)).w(px(1.)).bg(p.line))
+                        .child(div().absolute().top(px(34.)).left(px(2.)).size(px(7.)).rounded_full().bg(color)))
+                    .child(ui::card(cx).flex_1().flex_row().items_center().gap(px(16.)).py(px(14.))
+                        .child(div().size(px(40.)).flex_none().rounded(px(9.)).bg(p.bg2).border_1().border_color(p.line)
+                            .flex().items_center().justify_center().child(icon(ic, px(17.), color)))
+                        .child(v_flex().flex_1().min_w_0().gap(px(5.))
+                            .child(h_flex().gap_2().items_center().child(ui::pill(tag, color))
+                                .child(div().text_size(px(12.)).text_color(p.muted).child(when(e.at_ms))))
+                            .child(line)))
             })).into_any_element()
         };
-        ui::scroll("activity", ui::page_col("Friend activity", Some(sub.into()), None, cx).child(totals).child(h_flex().child(chips)).child(body))
+        ui::scroll("activity", ui::page_head(Some("Friend list log"), "Friend activity", Some(sub.into()), Some(kpis), cx)
+            .child(v_flex().gap(px(16.)).child(toolbar).child(body)))
     }
 }
 
