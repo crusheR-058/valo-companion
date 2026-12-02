@@ -180,14 +180,14 @@ impl Render for OverlayView {
                 h_flex().gap_2().items_center()
                     .when(tier > 0, |d| d.child(ui::net_img(&icon, px(30.), px(30.), cx)))
                     .child(v_flex()
-                        .child(div().font_weight(FontWeight::SEMIBOLD).child(c.tier_name(tier)))
-                        .child(div().text_xs().text_color(p.accent).child(format!("{rr} RR"))))
+                        .child(ui::title(c.tier_name(tier), px(24.)).text_color(p.text))
+                        .child(div().font_family(ui::LABEL).text_xs().text_color(p.accent).child(format!("{rr} RR"))))
             }))
             .child(div().flex_1())
             .children(self.session.clone().filter(|s| s.games > 0).map(|s| v_flex().items_end()
-                .child(div().font_weight(FontWeight::SEMIBOLD).text_color(if s.rr >= 0 { p.win } else { p.loss })
+                .child(div().font_family(ui::HEAD).text_size(px(24.)).text_color(if s.rr >= 0 { p.win } else { p.loss })
                     .child(format!("{}{} RR", if s.rr >= 0 { "+" } else { "−" }, s.rr.abs())))
-                .child(div().text_xs().text_color(p.muted).child(format!("{} today{}", s.games, if s.streak.is_empty() { String::new() } else { format!(" · {}", s.streak) })))));
+                .child(div().font_family(ui::LABEL).text_xs().text_color(p.muted).child(format!("{} TODAY{}", s.games, if s.streak.is_empty() { String::new() } else { format!(" · {}", s.streak) })))));
 
         let st = live::state(cx);
         let lobby = st.lobby.clone();
@@ -208,7 +208,7 @@ impl Render for OverlayView {
             let hidden = live::restricted(pl, safe);
             let sc = live::state(cx).scout.get(&pl.puuid).and_then(|r| r.ready()).cloned();
             let name = pl.name.clone().unwrap_or_else(|| format!("Hidden · {}", live::agent_name(&pl.agent, cx)));
-            h_flex().gap_2().items_center().text_sm()
+            h_flex().gap_2().items_center().text_sm().pl(px(6.)).border_l_2().border_color(if pl.ally { p.win } else { p.loss })
                 .when(i > 0 && players[i - 1].ally && !pl.ally, |d| d.mt_2())
                 .child(ui::agent_icon(&pl.agent, px(22.), cx))
                 .child(div().flex_1().min_w_0().truncate().text_color(if pl.ally { p.text } else { p.loss }).child(name))
@@ -218,16 +218,18 @@ impl Render for OverlayView {
                 })
         }).collect::<Vec<_>>();
 
-        let panel = v_flex().relative().w_full().gap_3().p(px(14.)).rounded(px(14.))
-            .bg(p.bg.opacity(opacity)).border_1().border_color(p.line).text_color(p.text)
+        let panel = v_flex().relative().w_full().gap_3().p(px(14.)).pl(px(17.)).rounded(px(2.))
+            .bg(p.bg.opacity(opacity)).border_1().border_color(p.line2).text_color(p.text)
+            .child(div().absolute().left_0().top_0().bottom_0().w(px(3.)).bg(p.accent))
+            .child(ui::notch(p.accent, px(12.)))
             .child(h_flex().items_center().justify_between()
-                .child(div().text_xs().font_weight(FontWeight::BOLD).text_color(p.accent).child("KRYPTIX"))
+                .child(ui::title("KRYPTIX", px(16.)).text_color(p.accent))
                 .child(h_flex().gap_2().items_center()
                     .child(div().text_xs().text_color(p.faint).child(hotkey))
                     .child(div().id("ov-close").px_1().text_color(p.muted).cursor_pointer().hover(|s| s.text_color(p.text))
                         .on_click(|_, _, cx| close(cx)).child("×"))))
             .child(rank_row)
-            .child(div().text_sm().text_color(p.muted).child(line))
+            .child(div().font_family(ui::LABEL).font_weight(FontWeight::SEMIBOLD).text_size(px(12.)).text_color(p.muted).child(line.to_uppercase()))
             .when(!rows.is_empty(), |d| d.child(v_flex().gap_1().children(rows)))
             .child(canvas(|b, window, cx| fit(b.size.height, window, cx), |_, _, _, _| {}).absolute().size_full());
         div().size_full().child(panel)

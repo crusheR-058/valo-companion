@@ -7,10 +7,9 @@ pub use detail::date;
 
 use crate::{
     background::api,
-    content::{Content, content},
+    content::Content,
     games::{self, Game},
     rt::{Remote, load},
-    theme::pal,
     ui,
 };
 use gpui::{prelude::*, *};
@@ -141,23 +140,8 @@ impl Render for History {
     }
 }
 
-/// One clickable match line: agent, result, map and mode, rank, K/D/A, score, when.
-fn row(g: &Game, i: usize, cx: &mut App) -> Stateful<Div> {
-    let p = pal(cx);
-    let map = map_name(&content(cx), g.map_id());
-    h_flex().id(("match", i)).gap_3().items_center().px_3().py_2().rounded(px(10.)).bg(p.surface).border_1().border_color(p.line)
-        .border_l_2().border_color(if g.won { p.win } else { p.loss })
-        .cursor_pointer().hover(|s| s.bg(p.surface2))
-        .child(ui::agent_icon(g.agent(), px(36.), cx))
-        .child(v_flex().flex_1()
-            .child(div().font_weight(FontWeight::SEMIBOLD).text_color(if g.won { p.win } else { p.loss }).child(if g.won { "Victory" } else { "Defeat" }))
-            .child(ui::muted(format!("{map} · {}", analysis::queue_label(g.queue())), cx)))
-        .child(ui::rank_chip(g.p["competitiveTier"].as_i64().unwrap_or(0), None, cx))
-        .child(div().w(px(110.)).text_right().child(format!("{} / {} / {}", g.kills(), g.deaths(), g.assists())))
-        .child(div().w(px(70.)).text_right().child(format!("{:.0} ACS", g.acs())))
-        .child(div().w(px(70.)).text_right().font_weight(FontWeight::SEMIBOLD).child(g.score()))
-        .child(div().w(px(70.)).text_right().text_sm().text_color(p.muted).child(ui::ago(g.started_ms())))
-}
+/// One clickable match line: agent, result, map and mode, rank, K/D/A, ACS, score, when.
+fn row(g: &Game, i: usize, cx: &mut App) -> Stateful<Div> { games::match_row(g, i, true, cx) }
 
 pub fn map_name(c: &Content, id: &str) -> String {
     c.map(id).and_then(|m| m["displayName"].as_str().map(String::from)).unwrap_or("Unknown map".into())

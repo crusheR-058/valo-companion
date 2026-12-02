@@ -227,8 +227,13 @@ impl Render for LivePage {
             else if lobby.phase == Phase::Idle { col.child(idle(cx)) }
             else { col.child(header(&lobby, cx)).child(teams(&lobby, safe, cx)) };
         let p = pal(cx);
+        let splash = content(cx).map(&lobby.map).and_then(|m| m["splash"].as_str().map(String::from)).filter(|_| lobby.phase != Phase::Idle);
+        let page = match splash {
+            Some(u) => ui::with_backdrop(ui::backdrop(&u, 0.35, cx), ui::scroll("live", col)).into_any_element(),
+            None => ui::scroll("live", col).into_any_element(),
+        };
         div().relative().size_full()
-            .child(ui::scroll("live", col))
+            .child(page)
             .when_some(self.drawer.as_ref().map(|d| (d.player.clone(), d.games.clone())), |el, (pl, g)| {
                 el.child(div().id("live-scrim").absolute().inset_0().bg(p.bg.opacity(0.4))
                         .on_click(cx.listener(|this, _, _, cx| { this.drawer = None; cx.notify(); })))
@@ -243,18 +248,20 @@ fn idle(cx: &mut Context<LivePage>) -> AnyElement {
     let list: Vec<Seen> = recent::latest(&state(cx).recent, 25).into_iter().cloned().collect();
     let counts: HashMap<String, usize> = list.iter().map(|s| (s.puuid.clone(), recent::times(&state(cx).recent, &s.puuid, ""))).collect();
     v_flex().gap_4()
-        .child(ui::card(cx).items_center().py(px(36.)).gap_1()
-            .child(div().text_xl().font_weight(FontWeight::SEMIBOLD).child("Waiting for a match"))
+        .child(ui::card_hot(cx).items_center().py(px(40.)).gap_2()
+            .child(ui::title("Waiting for a match", px(44.)).text_color(p.text))
             .child(ui::muted("Queue up in VALORANT. Agent select and the match show up here on their own.", cx)))
-        .child(div().text_lg().font_weight(FontWeight::SEMIBOLD).child("Recently played with"))
+        .child(games::section("Recently played with", cx))
         .child(if list.is_empty() {
             ui::muted("Nobody yet. Players from your lobbies are remembered here.", cx).into_any_element()
         } else {
             v_flex().gap_2().children(list.iter().map(|s| {
                 let name = s.name.clone().unwrap_or_else(|| format!("Hidden · {}", agent_name(&s.agent, cx)));
                 let n = counts.get(&s.puuid).copied().unwrap_or(1);
-                h_flex().gap_3().items_center().px_3().py_2().rounded(px(10.)).bg(p.surface).border_1().border_color(p.line)
-                    .child(ui::agent_icon(&s.agent, px(32.), cx))
+                let side = if s.teammate { p.win } else { p.loss };
+                h_flex().relative().gap_3().items_center().pl(px(14.)).pr_3().py_2().rounded(px(2.)).bg(p.surface).border_1().border_color(p.line)
+                    .child(div().absolute().left_0().top_0().bottom_0().w(px(3.)).bg(side))
+                    .child(ui::agent_icon(&s.agent, px(36.), cx))
                     .child(v_flex().flex_1().min_w_0()
                         .child(div().font_weight(FontWeight::MEDIUM).truncate().child(name))
                         .child(ui::muted(format!("{} · {}", map_name(&s.map, cx), ui::ago(s.time)), cx)))
@@ -265,25 +272,25 @@ fn idle(cx: &mut Context<LivePage>) -> AnyElement {
         .into_any_element()
 }
 
-/// Map art with phase, queue and the agent-select timer or the score.
+/// Map art with phase, queue and the agent-select timer or the score; your agent's portrait on the right.
 fn header(l: &Lobby, cx: &mut Context<LivePage>) -> AnyElement {
     let p = pal(cx);
     let art = content(cx).map(&l.map).and_then(|m| m["listViewIcon"].as_str().map(String::from)).unwrap_or_default();
+    let mine = l.players.iter().find(|pl| pl.me).map(|pl| pl.agent.clone()).filter(|a| !a.is_empty());
     let right = match l.phase {
-        Phase::Pregame => phase_left(cx).map(|t| v_flex().items_end().child(ui::label("Agent select ends in", cx))
-            .child(div().text_size(px(34.)).font_weight(FontWeight::BOLD).text_color(if t < 10. { p.loss } else { p.text }).child(clock(t)))),
-        _ => my_status(cx).and_then(|s| s.score).map(|(a, b)| v_flex().items_end().child(ui::label("Score", cx))
-            .child(div().text_size(px(34.)).font_weight(FontWeight::BOLD).child(format!("{a} – {b}")))),
+        Phase::Pregame => phase_left(cx).map(|t| v_flex().child(ui::label("Agent select ends in", cx))
+            .child(ui::title(clock(t), px(64.)).text_color(if t < 10. { p.loss } else { p.text }))),
+        _ => my_status(cx).and_then(|s| s.score).map(|(a, b)| v_flex().child(ui::label("Score", cx))
+            .child(ui::title(format!("{a} – {b}"), px(64.)).text_color(p.text))),
     };
-    h_flex().relative().h(px(120.)).rounded(px(16.)).overflow_hidden().bg(p.surface).border_1().border_color(p.line)
-        .child(div().absolute().inset_0().opacity(0.45).child(ui::net_img_cover(&art, cx)))
-        .child(div().absolute().inset_0().bg(linear_gradient(90., linear_color_stop(p.bg.opacity(0.95), 0.3), linear_color_stop(p.bg.opacity(0.25), 1.))))
-        .child(v_flex().relative().flex_1().px(px(24.)).gap_1().justify_center()
-            .child(h_flex().child(ui::pill(if l.phase == Phase::Pregame { "Agent select" } else { "Live" }, p.accent)))
-            .child(div().text_size(px(30.)).font_weight(FontWeight::BOLD).child(map_name(&l.map, cx)))
-            .when(!l.queue.is_empty(), |d| d.child(ui::muted(title_case(&l.queue.replace('_', " ")), cx))))
-        .children(right.map(|r| r.relative().pr(px(24.))))
-        .into_any_element()
+    let body = h_flex().size_full().pl(px(32.)).pr(px(28.)).gap(px(48.)).items_center()
+        .child(v_flex().gap_1().min_w_0()
+            .child(h_flex().gap_2().child(ui::pill(if l.phase == Phase::Pregame { "Agent select" } else { "Live" }, p.accent))
+                .when_some(mine.clone(), |d, a| d.child(ui::pill(agent_name(&a, cx), p.text))))
+            .child(ui::title(map_name(&l.map, cx), px(64.)).text_color(p.text))
+            .when(!l.queue.is_empty(), |d| d.child(ui::label(title_case(&l.queue.replace('_', " ")), cx))))
+        .children(right);
+    games::hero(px(200.), Some(&art), mine.as_deref(), body, cx).into_any_element()
 }
 
 fn teams(l: &Lobby, safe: bool, cx: &mut Context<LivePage>) -> AnyElement {
@@ -296,8 +303,13 @@ fn teams(l: &Lobby, safe: bool, cx: &mut Context<LivePage>) -> AnyElement {
 }
 
 fn team(title: &str, players: &[Player], l: &Lobby, groups: &HashMap<String, usize>, safe: bool, cx: &mut Context<LivePage>) -> AnyElement {
-    ui::card(cx).flex_1().min_w_0().gap_2()
-        .child(ui::label(title.to_string(), cx))
+    let p = pal(cx);
+    let side = if title == "Your team" { p.win } else { p.loss };
+    ui::card(cx).flex_1().min_w_0().gap_2().border_l(px(3.)).border_color(side)
+        .bg(linear_gradient(180., linear_color_stop(side.opacity(0.1), 0.), linear_color_stop(p.surface.opacity(0.88), 0.25)))
+        .child(h_flex().gap_2().items_baseline()
+            .child(ui::title(title.to_string(), px(26.)).text_color(side))
+            .child(ui::label(format!("{} players", players.len()), cx)))
         .children(players.iter().map(|p| player_row(p, l, groups, safe, cx)))
         .into_any_element()
 }
@@ -328,13 +340,15 @@ fn player_row(pl: &Player, l: &Lobby, groups: &HashMap<String, usize>, safe: boo
         _ => None,
     };
 
-    h_flex().id(SharedString::from(format!("pl-{}", pl.puuid))).relative().gap_3().items_center().px_3().py_2()
-        .rounded(px(10.)).overflow_hidden().bg(p.surface2).border_1().border_color(if pl.me { p.accent.opacity(0.6) } else { p.line })
+    let tint = games::agent_tint(&pl.agent, p.line2, cx);
+    h_flex().id(SharedString::from(format!("pl-{}", pl.puuid))).relative().gap_3().items_center().pl(px(14.)).pr_3().py_2()
+        .rounded(px(2.)).overflow_hidden().bg(p.surface2).border_1().border_color(if pl.me { p.accent.opacity(0.7) } else { p.line })
         .when(!pl.card.is_empty() && !hidden_by_safe, |d| d.child(div().absolute().inset_0().opacity(0.14).child(ui::net_img_cover(&card, cx))))
+        .child(div().absolute().inset_0().bg(linear_gradient(90., linear_color_stop(tint.opacity(0.3), 0.), linear_color_stop(tint.opacity(0.), 0.45))))
         .when_some(party, |d, c| d.child(div().absolute().left_0().top_0().bottom_0().w(px(4.)).bg(c)))
         .when(!hidden_by_safe, |d| d.cursor_pointer().hover(|s| s.border_color(p.line2))
             .on_click(cx.listener(move |this, _, _, cx| this.open(who.clone(), cx))))
-        .child(div().relative().child(ui::agent_icon(&pl.agent, px(40.), cx)))
+        .child(div().relative().child(ui::agent_icon(&pl.agent, px(44.), cx)))
         .child(v_flex().relative().flex_1().min_w_0().gap(px(2.))
             .child(h_flex().gap_1p5().items_center()
                 .child(div().font_weight(FontWeight::SEMIBOLD).truncate().text_color(if pl.name.is_some() { p.text } else { p.muted }).child(shown_name(pl, cx)))
@@ -342,7 +356,9 @@ fn player_row(pl: &Player, l: &Lobby, groups: &HashMap<String, usize>, safe: boo
                 .when_some(pick, |d, (t, c)| d.child(ui::pill(t, c)))
                 .when(blocked, |d| d.child(ui::pill("Blocked", p.loss)))
                 .when(met > 0, |d| d.child(ui::pill(format!("Played with ×{met}"), p.gilt))))
-            .child(div().text_xs().text_color(p.muted).truncate().child(if hidden_by_safe { "Hidden by safe mode".to_string() } else { sub.join(" · ") })))
+            .child(h_flex().gap_2().items_center().min_w_0()
+                .when(!pl.agent.is_empty(), |d| d.child(ui::title(agent_name(&pl.agent, cx), px(16.)).text_color(p.text).flex_none()))
+                .child(div().text_xs().text_color(p.muted).truncate().child(if hidden_by_safe { "Hidden by safe mode".to_string() } else { sub.join(" · ") }))))
         .when(!hidden_by_safe, |d| d.child(v_flex().relative().gap(px(2.)).items_end()
             .children([&pl.vandal, &pl.phantom].into_iter().flatten().map(|sk| skin_img(sk, px(72.), px(22.), cx)))))
         .child(v_flex().relative().items_end().gap_1().w(px(150.)).flex_none()
@@ -358,7 +374,7 @@ fn player_row(pl: &Player, l: &Lobby, groups: &HashMap<String, usize>, safe: boo
 /// Little W/L bars, newest on the left.
 fn form_dots(form: &[bool], cx: &App) -> AnyElement {
     let p = pal(cx);
-    h_flex().gap(px(3.)).children(form.iter().map(|&w| div().w(px(7.)).h(px(12.)).rounded(px(2.)).bg(if w { p.win } else { p.loss.opacity(0.75) }))).into_any_element()
+    h_flex().gap(px(3.)).children(form.iter().map(|&w| div().w(px(7.)).h(px(12.)).bg(if w { p.win } else { p.loss.opacity(0.75) }))).into_any_element()
 }
 
 /// Skin render (chroma when known).
@@ -388,7 +404,7 @@ fn drawer(pl: &Player, games: &Remote<Vec<Game>>, cx: &mut Context<LivePage>) ->
         let p = pal(cx);
         div().flex().flex_wrap().gap_2().children(g.iter().enumerate().map(|(i, g)| {
             let id = g.id().to_string();
-            v_flex().id(("career", i)).w(px(160.)).gap_1().p_2().rounded(px(10.)).bg(p.surface).border_1().border_color(p.line)
+            v_flex().id(("career", i)).w(px(160.)).gap_1().p_2().rounded(px(2.)).bg(p.surface).border_1().border_color(p.line)
                 .border_t_2().border_color(if g.won { p.win } else { p.loss })
                 // Only named players open the full scoreboard; a hidden player's matches stay summaries.
                 .when(named, |d| d.cursor_pointer().hover(|s| s.bg(p.surface2))
@@ -396,28 +412,28 @@ fn drawer(pl: &Player, games: &Remote<Vec<Game>>, cx: &mut Context<LivePage>) ->
                 .child(h_flex().gap_2().items_center()
                     .child(ui::agent_icon(g.agent(), px(28.), cx))
                     .child(v_flex()
-                        .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).text_color(if g.won { p.win } else { p.loss }).child(g.score()))
+                        .child(ui::title(g.score(), px(22.)).text_color(if g.won { p.win } else { p.loss }))
                         .child(div().text_xs().text_color(p.muted).child(map_name(g.map_id(), cx)))))
                 .child(h_flex().justify_between().text_xs().text_color(p.muted)
                     .child(format!("{} / {} / {}", g.kills(), g.deaths(), g.assists()))
                     .child(ui::ago(g.started_ms())))
         })).into_any_element()
     });
-    v_flex().id("live-drawer").absolute().top_0().right_0().bottom_0().w(px(400.)).bg(p.bg2).border_l_1().border_color(p.line)
+    v_flex().id("live-drawer").absolute().top_0().right_0().bottom_0().w(px(400.)).bg(p.bg2).border_l(px(3.)).border_color(p.accent)
         .p(px(20.)).gap_4().overflow_y_scroll()
         .on_click(|_, _, cx| cx.stop_propagation())
         .child(h_flex().justify_between().items_center()
             .child(h_flex().gap_3().items_center().min_w_0()
                 .child(ui::agent_icon(&pl.agent, px(44.), cx))
                 .child(v_flex().min_w_0()
-                    .child(div().text_lg().font_weight(FontWeight::SEMIBOLD).truncate().child(shown_name(pl, cx)))
+                    .child(ui::title(shown_name(pl, cx), px(30.)).text_color(p.text).truncate())
                     .child(ui::muted(pl.level.map(|l| format!("Level {l}")).unwrap_or_else(|| agent_name(&pl.agent, cx)), cx))))
             .child(close))
         .children(stats)
         .when(pl.vandal.is_some() || pl.phantom.is_some(), |d| d.child(v_flex().gap_2().child(ui::label("Equipped", cx))
             .child(h_flex().gap_3().children([&pl.vandal, &pl.phantom].into_iter().flatten().map(|sk| {
                 let name = content(cx).skin(&sk.skin).and_then(|(s, _)| s["displayName"].as_str().map(String::from)).unwrap_or_default();
-                v_flex().flex_1().gap_1().p_2().rounded(px(10.)).bg(p.surface).border_1().border_color(p.line)
+                v_flex().flex_1().gap_1().p_2().rounded(px(2.)).bg(p.surface).border_1().border_color(p.line)
                     .child(skin_img(sk, px(160.), px(48.), cx)).child(div().text_xs().text_color(p.muted).truncate().child(name))
             })))))
         .child(v_flex().gap_2().child(ui::label("Last matches", cx)).child(list))

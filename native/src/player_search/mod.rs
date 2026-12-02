@@ -143,40 +143,46 @@ impl Players {
         self.memo_pending = Some(self.riot_id.as_ref().and_then(|id| notes(cx).memos.get(id).cloned()).unwrap_or_default());
     }
 
+    /// Their player card (wide art behind, tall art on the left), name, peak and level, and the rank dial.
     fn hero(&self, v: &Value, cx: &mut Context<Self>) -> AnyElement {
         let p = pal(cx);
         let (tier, rr, peak) = rank_of(&v["mmr"]);
         let c = content(cx);
         let id = self.riot_id.clone().unwrap_or_default();
-        let card = self.stats.as_ref().and_then(|s| s.ready()).map(|s| s.card.clone()).unwrap_or_default();
+        // The card they had on in their latest match; HenrikDev's wide art when that is unknown.
+        let card_id = self.games.ready().and_then(|g| g.first()).and_then(|g| g.p["playerCard"].as_str()).filter(|s| !s.is_empty()).map(String::from);
+        let art = |kind: &str| card_id.as_ref().map(|c| format!("https://media.valorant-api.com/playercards/{c}/{kind}.png"));
+        let wide = art("wideart").or_else(|| self.stats.as_ref().and_then(|s| s.ready()).map(|s| s.card.clone())).unwrap_or_default();
+        let tall = art("largeart");
         let level = self.stats.as_ref().and_then(|s| s.ready()).map(|s| s.level).filter(|l| *l > 0);
         let (tracker, memo_page) = (tracker_url(&id), id.clone());
         let (name, tag) = id.split_once('#').map(|(a, b)| (a.to_string(), b.to_string())).unwrap_or_default();
-        h_flex().relative().h(px(200.)).rounded(px(16.)).overflow_hidden().bg(p.surface).border_1().border_color(p.line)
-            .child(div().absolute().inset_0().opacity(0.35).child(ui::net_img_cover(&card, cx)))
-            .child(div().absolute().inset_0().bg(linear_gradient(90., linear_color_stop(p.bg.opacity(0.95), 0.35), linear_color_stop(p.bg.opacity(0.2), 1.))))
-            .child(v_flex().relative().flex_1().p(px(28.)).gap_1().justify_center()
+        let h = px(240.);
+        let body = h_flex().size_full().pr(px(28.)).gap(px(24.)).items_center()
+            .child(div().w(h * 0.42).h_full().flex_none().bg(p.bg2).overflow_hidden().border_r_1().border_color(p.line2)
+                .children(tall.map(|u| ui::net_img_cover(&u, cx))))
+            .child(v_flex().flex_1().min_w_0().gap_1()
                 .child(ui::label("Player", cx))
-                .child(div().text_size(px(34.)).font_weight(FontWeight::BOLD).child(name))
-                .child(h_flex().gap_3().text_color(p.muted)
+                .child(ui::title(name, px(60.)).text_color(p.text))
+                .child(h_flex().gap_3().font_family(ui::LABEL).text_color(p.muted)
                     .child(format!("#{tag}"))
-                    .child(format!("Peak {}", c.tier_name(peak)))
-                    .children(level.map(|l| format!("Level {l}"))))
+                    .child(format!("PEAK {}", c.tier_name(peak).to_uppercase()))
+                    .children(level.map(|l| format!("LEVEL {l}"))))
                 .child(h_flex().gap_2().mt_2()
                     .child(Button::new("tracker").label("Open on tracker.gg").small().on_click(move |_, _, cx| cx.open_url(&tracker)))
                     .child(Button::new("memos").label("All memos").small().ghost().on_click(move |_, _, cx| navigate(cx, PageId::Memos, Some(memo_page.clone()))))))
-            .child(v_flex().relative().items_center().justify_center().pr(px(28.)).gap_1()
-                .child(ui::dial(tier, rr, px(130.), cx))
-                .child(div().font_weight(FontWeight::SEMIBOLD).child(c.tier_name(tier)))
-                .child(div().text_color(p.accent).child(format!("{rr} RR"))))
-            .into_any_element()
+            .child(v_flex().items_center().gap_1().flex_none()
+                .child(ui::dial(tier, rr, px(150.), cx))
+                .child(ui::title(c.tier_name(tier), px(22.)).text_color(p.text))
+                .child(div().font_family(ui::LABEL).text_size(px(12.)).text_color(p.accent).child(format!("{rr} RR"))));
+        games::hero(h, Some(&wide), None, body, cx).into_any_element()
     }
 
     fn stats_view(&self, cx: &mut Context<Self>) -> AnyElement {
         let p = pal(cx);
         let Some(stats) = &self.stats else {
             return ui::card(cx)
-                .child(div().font_weight(FontWeight::SEMIBOLD).child("Career statistics"))
+                .child(games::section("Career statistics", cx))
                 .child(ui::muted("Add a free HenrikDev API key in Settings to see this player's rank history, win rate, K/D, headshot rate and favourite agents.", cx))
                 .child(h_flex().child(Button::new("to-settings").label("Open Settings").small().primary().on_click(|_, _, cx| navigate(cx, PageId::Settings, None))))
                 .into_any_element();
@@ -189,11 +195,11 @@ impl Players {
             let c = &s.career;
             let tile = |name: &str, value: String, sub: String, cx: &App| ui::card(cx).flex_1()
                 .child(ui::label(name.to_string(), cx))
-                .child(div().text_size(px(24.)).font_weight(FontWeight::SEMIBOLD).child(value))
+                .child(ui::title(value, px(36.)).text_color(pal(cx).text))
                 .child(ui::muted(sub, cx));
             v_flex().gap_3()
                 .child(h_flex().justify_between().items_end()
-                    .child(div().text_lg().font_weight(FontWeight::SEMIBOLD).child("Career statistics"))
+                    .child(games::section("Career statistics", cx))
                     .child(ui::muted(format!("HenrikDev · {}", s.region.to_uppercase()), cx)))
                 .child(ui::card(cx).child(ui::label("Rank rating history", cx)).child(henrik::chart(&s.history, cx)))
                 .when(c.matches > 0, |d| d.child(h_flex().gap_3()
@@ -229,8 +235,8 @@ impl Render for Players {
         if !self.hits.is_empty() {
             body = body.child(ui::label("Found in your recent matches", cx)).child(v_flex().gap_1().children(self.hits.iter().enumerate().map(|(i, h)| {
                 let id = h["puuid"].as_str().unwrap_or("").to_string();
-                h_flex().id(("hit", i)).px_3().py_2().rounded(px(10.)).bg(p.surface).border_1().border_color(p.line).cursor_pointer()
-                    .hover(|s| s.bg(p.surface2))
+                h_flex().id(("hit", i)).px_3().py_2().rounded(px(2.)).bg(p.surface).border_1().border_color(p.line).cursor_pointer()
+                    .border_l(px(3.)).hover(|s| s.bg(p.surface2).border_color(p.accent))
                     .on_click(cx.listener(move |this, _, _, cx| this.open(id.clone(), cx)))
                     .child(format!("{}#{}", h["gameName"].as_str().unwrap_or(""), h["tagLine"].as_str().unwrap_or("")))
             })));
@@ -249,7 +255,7 @@ impl Render for Players {
                 v_flex().gap_2().children(g.iter().enumerate().map(|(i, g)| games::summary_row(g, i, cx))).into_any_element()
             });
             body = body.child(hero).children(memo).child(stats)
-                .child(div().text_lg().font_weight(FontWeight::SEMIBOLD).child("Recent matches"))
+                .child(games::section("Recent matches", cx))
                 .child(recent);
         }
         ui::scroll("players", body)
