@@ -51,8 +51,10 @@ impl Render for Stats {
         let agents = ui::remote(&self.games, retry.clone(), cx, by(Game::agent, true));
         let maps = ui::remote(&self.games, retry.clone(), cx, by(Game::map_id, false));
         let weapons = ui::remote(&self.games, retry, cx, |g, cx| weapons(g, cx));
-        let h = |t: String| div().text_lg().font_weight(FontWeight::SEMIBOLD).child(t);
+        let hero = hero(self.games.ready().map(Vec::as_slice), self.updates.ready(), cx);
+        let h = |t: String| games::section(t, cx);
         ui::scroll("stats", ui::page_col("Stats", Some("Your competitive rank over time, and how you play each agent, map and weapon.".into()), None, cx)
+            .children(hero)
             .child(rank)
             .child(h(format!("By agent · last {n} matches")))
             .child(agents)
@@ -61,6 +63,34 @@ impl Render for Stats {
             .child(h("Kills by weapon".into()))
             .child(weapons))
     }
+}
+
+// ---------- hero ----------
+
+/// Your top agent's portrait, with its record and your current rank on a dial.
+fn hero(games: Option<&[Game]>, updates: Option<&Value>, cx: &mut App) -> Option<AnyElement> {
+    let games = games.filter(|g| !g.is_empty())?;
+    let (agent, n) = games::top_agent(games)?;
+    let p = pal(cx);
+    let c = content(cx);
+    let of: Vec<&Game> = games.iter().filter(|g| g.agent() == agent).collect();
+    let wins = of.iter().filter(|g| g.won).count();
+    let (k, d) = (of.iter().map(|g| g.kills()).sum::<i64>(), of.iter().map(|g| g.deaths()).sum::<i64>());
+    let now = updates.map(ladder).and_then(|l| l.last().copied());
+    let big = |label: &str, v: String, cx: &App| v_flex().child(ui::label(label.to_string(), cx)).child(ui::title(v, px(40.)).text_color(p.text));
+    let body = h_flex().size_full().pl(px(32.)).pr(px(28.)).gap(px(28.)).items_center()
+        .children(now.map(|(_, _, tier, rr)| v_flex().items_center().gap_1().flex_none()
+            .child(ui::dial(tier, rr, px(140.), cx))
+            .child(ui::title(c.tier_name(tier), px(20.)).text_color(p.text))
+            .child(div().font_family(ui::LABEL).text_size(px(12.)).text_color(p.accent).child(format!("{rr} RR")))))
+        .child(v_flex().gap_1().min_w_0()
+            .child(ui::label(format!("Top agent · {n} of {} matches", games.len()), cx))
+            .child(ui::title(agent_name(&c, &agent), px(64.)).text_color(p.text))
+            .child(h_flex().gap(px(28.)).mt_1()
+                .child(big("Win rate", format!("{:.0}%", wins as f64 * 100. / n as f64), cx))
+                .child(big("K / D", format!("{:.2}", k as f64 / d.max(1) as f64), cx))
+                .child(big("ACS", format!("{:.0}", of.iter().map(|g| g.acs()).sum::<f64>() / n as f64), cx))));
+    Some(games::hero(px(240.), None, Some(&agent), body, cx).into_any_element())
 }
 
 // ---------- rank history ----------
@@ -113,10 +143,10 @@ fn rank_history(u: &Value, cx: &mut App) -> AnyElement {
         .child(h_flex().justify_between().items_end()
             .child(v_flex().gap_1().child(ui::label("Now", cx))
                 .child(h_flex().gap_2().items_baseline()
-                    .child(div().text_size(px(22.)).font_weight(FontWeight::SEMIBOLD).child(c.tier_name(last.2)))
+                    .child(ui::title(c.tier_name(last.2), px(30.)).text_color(p.text))
                     .child(div().text_color(p.muted).child(format!("{} RR", last.3)))))
             .child(v_flex().items_end().gap_1().child(ui::label(format!("Last {} ranked", pts.len()), cx))
-                .child(div().text_size(px(22.)).font_weight(FontWeight::SEMIBOLD).text_color(if net >= 0 { p.win } else { p.loss })
+                .child(div().font_family(ui::HEAD).text_size(px(30.)).text_color(if net >= 0 { p.win } else { p.loss })
                     .child(format!("{}{} RR", if net >= 0 { "+" } else { "−" }, net.abs())))))
         .child(plot)
         .into_any_element()
@@ -153,16 +183,22 @@ fn breakdown(rows: &[Row], agent: bool, cx: &mut App) -> AnyElement {
     v_flex().gap_2().children(rows.iter().map(|r| {
         let win = r.wins as f32 / r.n as f32;
         let kd = r.kills as f64 / r.deaths.max(1) as f64;
-        let (thumb, name) = if agent {
-            (ui::agent_icon(&r.key, px(36.), cx), agent_name(&c, &r.key))
+        // Agents: icon and a wash of the agent's colour. Maps: the map's art as a faded strip.
+        let (thumb, name, art, tint) = if agent {
+            (ui::agent_icon(&r.key, px(44.), cx), agent_name(&c, &r.key), None, games::agent_tint(&r.key, p.line2, cx))
         } else {
             let art = c.map(&r.key).and_then(|m| m["listViewIcon"].as_str().map(String::from)).unwrap_or_default();
-            (div().w(px(72.)).h(px(36.)).flex_none().rounded(px(6.)).overflow_hidden().bg(p.surface2).child(ui::net_img_cover(&art, cx)).into_any_element(), map_name(&c, &r.key))
+            (div().w(px(4.)).into_any_element(), map_name(&c, &r.key), Some(art), p.line2)
         };
-        ui::card(cx).flex_row().items_center().gap_4().py(px(10.))
+        h_flex().relative().overflow_hidden().h(px(64.)).items_center().gap_4().pl(px(16.)).pr_4()
+            .bg(p.surface.opacity(0.92)).border_1().border_color(p.line).rounded(px(2.))
+            .children(art.map(|a| div().absolute().top_0().bottom_0().left_0().w(relative(0.55)).opacity(0.4).child(ui::net_img_cover(&a, cx))))
+            .when(!agent, |d| d.child(div().absolute().inset_0().bg(linear_gradient(90., linear_color_stop(p.surface.opacity(0.), 0.), linear_color_stop(p.surface, 0.55)))))
+            .when(agent, |d| d.child(div().absolute().inset_0().bg(linear_gradient(90., linear_color_stop(tint.opacity(0.3), 0.), linear_color_stop(tint.opacity(0.), 0.5)))))
+            .child(div().absolute().left_0().top_0().bottom_0().w(px(3.)).bg(if agent { tint } else { p.accent }))
             .child(thumb)
-            .child(v_flex().w(px(150.)).flex_none().child(div().font_weight(FontWeight::SEMIBOLD).child(name))
-                .child(ui::muted(format!("{} {}", r.n, if r.n == 1 { "match" } else { "matches" }), cx)))
+            .child(v_flex().w(px(170.)).flex_none().child(ui::title(name, px(26.)).text_color(p.text))
+                .child(ui::label(format!("{} {}", r.n, if r.n == 1 { "match" } else { "matches" }), cx)))
             .child(div().flex_1().child(ui::bar(win, p.win, cx)))
             .child(num(format!("{:.0}%", win * 100.), "win", None, cx))
             .child(num(format!("{kd:.2}"), "K/D", Some(if kd >= 1. { p.win } else { p.loss }), cx))
@@ -173,8 +209,8 @@ fn breakdown(rows: &[Row], agent: bool, cx: &mut App) -> AnyElement {
 fn num(v: String, label: &'static str, color: Option<Hsla>, cx: &App) -> Div {
     let p = pal(cx);
     v_flex().w(px(64.)).flex_none().items_end()
-        .child(div().font_weight(FontWeight::SEMIBOLD).text_color(color.unwrap_or(p.text)).child(v))
-        .child(div().text_xs().text_color(p.muted).child(label))
+        .child(ui::title(v, px(24.)).text_color(color.unwrap_or(p.text)))
+        .child(ui::label(label, cx))
 }
 
 // ---------- weapons ----------
@@ -206,7 +242,7 @@ fn weapons(games: &[Game], cx: &mut App) -> AnyElement {
         let share = *k as f32 / total as f32;
         h_flex().gap_4().items_center()
             .child(div().w(px(90.)).flex_none().child(ui::net_img(&icon, px(90.), px(28.), cx)))
-            .child(div().w(px(110.)).flex_none().font_weight(FontWeight::SEMIBOLD).child(name))
+            .child(div().w(px(130.)).flex_none().child(ui::title(name, px(22.)).text_color(p.text)))
             .child(div().flex_1().child(ui::bar(*k as f32 / rows[0].1 as f32, p.accent, cx)))
             .child(num(k.to_string(), "kills", None, cx))
             .child(num(format!("{:.0}%", share * 100.), "of kills", None, cx))

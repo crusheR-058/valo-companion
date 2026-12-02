@@ -1,6 +1,6 @@
 //! One match, broken down: scoreboard, rounds, fights (kill matrix and your duels), timeline, economy.
 use super::{agent_name, analysis::{self as an, Buy, Kill}, map_name, weapon_name};
-use crate::{content::content, games::Game, pages::{PageId, navigate}, store, theme::pal, ui};
+use crate::{content::content, games::{self, Game}, pages::{PageId, navigate}, store, theme::pal, ui};
 use gpui::{prelude::*, *};
 use gpui_component::{button::{Button, ButtonVariants}, h_flex, v_flex};
 use std::{collections::HashMap, rc::Rc};
@@ -58,32 +58,28 @@ pub fn render(
         .into_any_element()
 }
 
-/// Map art with the result, score, mode, date and your line; "Add to journal".
+/// Map splash with your agent, the result word, the score big, mode, date and your line; "Add to journal".
 fn header(g: &Game, cx: &mut App) -> AnyElement {
     let p = pal(cx);
     let c = content(cx);
-    let art = c.map(g.map_id()).and_then(|m| m["listViewIconTall"].as_str().or(m["splash"].as_str()).map(String::from)).unwrap_or_default();
+    let art = c.map(g.map_id()).and_then(|m| m["splash"].as_str().or(m["listViewIcon"].as_str()).map(String::from)).unwrap_or_default();
     let info = &g.m["matchInfo"];
     let when = date(g.started_ms());
     let mins = info["gameLengthMillis"].as_i64().unwrap_or(0) / 60000;
     let id = g.id().to_string();
-    h_flex().relative().h(px(150.)).rounded(px(16.)).overflow_hidden().bg(p.surface).border_1().border_color(p.line)
-        .child(div().absolute().inset_0().opacity(0.3).child(ui::net_img_cover(&art, cx)))
-        .child(div().absolute().inset_0().bg(linear_gradient(90., linear_color_stop(p.bg.opacity(0.95), 0.4), linear_color_stop(p.bg.opacity(0.3), 1.))))
-        .child(h_flex().relative().flex_1().p(px(24.)).gap_4().items_center()
-            .child(ui::agent_icon(g.agent(), px(64.), cx))
-            .child(v_flex().flex_1().gap_1()
-                .child(h_flex().gap_3().items_baseline()
-                    .child(div().text_size(px(28.)).font_weight(FontWeight::BOLD).text_color(if g.won { p.win } else { p.loss })
-                        .child(if g.won { "Victory" } else { "Defeat" }))
-                    .child(div().text_size(px(28.)).font_weight(FontWeight::SEMIBOLD).child(g.score())))
-                .child(ui::muted(format!("{} · {} · {when} · {mins} min", map_name(&c, g.map_id()), an::queue_label(g.queue())), cx))
-                .child(h_flex().gap_3().text_sm()
-                    .child(format!("{} / {} / {}", g.kills(), g.deaths(), g.assists()))
-                    .child(div().text_color(p.muted).child(format!("{:.0} ACS", g.acs())))))
-            .child(Button::new("to-journal").label("Add to journal").primary()
-                .on_click(move |_, _, cx| navigate(cx, PageId::Journal, Some(id.clone())))))
-        .into_any_element()
+    let res = if g.won { p.win } else { p.loss };
+    let body = h_flex().size_full().pl(px(32.)).pr(px(28.)).gap(px(24.)).items_center()
+        .child(v_flex().gap_1().min_w_0()
+            .child(ui::label(format!("{} · {} · {when} · {mins} min", map_name(&c, g.map_id()), an::queue_label(g.queue())), cx))
+            .child(h_flex().gap(px(20.)).items_end()
+                .child(ui::title(if g.won { "Victory" } else { "Defeat" }, px(64.)).text_color(res))
+                .child(ui::title(g.score(), px(64.)).text_color(p.text)))
+            .child(h_flex().gap(px(24.)).mt_1()
+                .child(ui::stat("K / D / A", format!("{} / {} / {}", g.kills(), g.deaths(), g.assists()), cx))
+                .child(ui::stat("ACS", format!("{:.0}", g.acs()), cx))
+                .child(v_flex().justify_end().child(Button::new("to-journal").label("Add to journal").primary()
+                    .on_click(move |_, _, cx| navigate(cx, PageId::Journal, Some(id.clone())))))));
+    games::hero(px(230.), Some(&art), Some(g.agent()), body, cx).into_any_element()
 }
 
 /// "2 Dec 2026, 21:40" in local time.
@@ -112,23 +108,30 @@ fn scoreboard(g: &Game, x: &Ctx, cx: &mut App) -> AnyElement {
         }).collect()
     };
     let p = pal(cx);
+    let multi = teams.len() > 2;
     v_flex().gap_3().children(groups.into_iter().map(|(title, ls)| {
-        ui::card(cx).gap_1()
-            .child(h_flex().gap_3().pb_1().text_xs().text_color(p.muted)
-                .child(div().flex_1().child(ui::label(title, cx)))
+        let side = if multi { p.line2 } else if title.starts_with("Your") { p.win } else { p.loss };
+        ui::card(cx).gap_0().p_0().pb_2().overflow_hidden().border_l(px(3.)).border_color(side)
+            .child(h_flex().gap_3().px_3().py_2().mb_1().bg(linear_gradient(90., linear_color_stop(side.opacity(0.16), 0.), linear_color_stop(side.opacity(0.), 0.6))).text_xs().text_color(p.muted)
+                .child(div().flex_1().child(ui::title(title, px(22.)).text_color(if multi { p.text } else { side })))
                 .child(div().w(px(150.)).flex_none().child(ui::label("Rank", cx)))
-                .child(cell(90., "K / D / A")).child(cell(50., "ACS")).child(cell(50., "ADR")).child(cell(50., "HS%"))
-                .child(cell(40., "FB")).child(cell(50., "Plants")).child(cell(60., "Defuses")))
-            .children(ls.into_iter().map(|l| {
+                .child(cell(90., ui::label("K / D / A", cx))).child(cell(50., ui::label("ACS", cx))).child(cell(50., ui::label("ADR", cx))).child(cell(50., ui::label("HS%", cx)))
+                .child(cell(40., ui::label("FB", cx))).child(cell(50., ui::label("Plants", cx))).child(cell(60., ui::label("Defuses", cx))))
+            .children(ls.into_iter().enumerate().map(|(i, l)| {
                 let mine = l.subject == x.me;
-                h_flex().gap_3().items_center().py_1().px_1().rounded(px(8.)).when(mine, |d| d.bg(p.surface2))
+                h_flex().relative().gap_3().items_center().py(px(5.)).px_3()
+                    .when(i % 2 == 1, |d| d.bg(p.bg2.opacity(0.6)))
+                    .when(mine, |d| d.bg(linear_gradient(90., linear_color_stop(p.accent.opacity(0.2), 0.), linear_color_stop(p.accent.opacity(0.04), 1.)))
+                        .child(div().absolute().left_0().top_0().bottom_0().w(px(3.)).bg(p.accent)))
                     .child(h_flex().flex_1().min_w_0().gap_2().items_center()
-                        .child(ui::agent_icon(&l.agent, px(28.), cx))
-                        .child(div().truncate().font_weight(if mine { FontWeight::SEMIBOLD } else { FontWeight::NORMAL })
-                            .text_color(if mine { p.accent } else { p.text }).child(x.name(&l.subject))))
+                        .child(ui::agent_icon(&l.agent, px(32.), cx))
+                        .child(v_flex().min_w_0()
+                            .child(div().truncate().font_weight(if mine { FontWeight::SEMIBOLD } else { FontWeight::NORMAL })
+                                .text_color(if mine { p.accent } else { p.text }).child(x.name(&l.subject)))
+                            .child(ui::title(agent_name(&content(cx), &l.agent), px(13.)).text_color(p.faint))))
                     .child(div().w(px(150.)).flex_none().child(ui::rank_chip(l.tier, None, cx)))
                     .child(cell(90., format!("{} / {} / {}", l.kills, l.deaths, l.assists)))
-                    .child(cell(50., format!("{:.0}", l.acs)))
+                    .child(cell(50., ui::title(format!("{:.0}", l.acs), px(20.))))
                     .child(cell(50., format!("{:.0}", l.adr)))
                     .child(cell(50., l.hs.map(|h| format!("{h:.0}%")).unwrap_or("—".into())))
                     .child(cell(40., l.first_bloods.to_string()))
@@ -191,7 +194,7 @@ fn fights(g: &Game, x: &Ctx, cx: &mut App) -> AnyElement {
                 .children(enemies.iter().map(|e| {
                     let (k, d) = (count(&a.subject, &e.subject), count(&e.subject, &a.subject));
                     let col = if k > d { p.win } else if k < d { p.loss } else { p.muted };
-                    div().w(px(64.)).flex_none().py_1().rounded(px(6.)).bg(col.opacity(if k + d == 0 { 0. } else { 0.12 }))
+                    div().w(px(64.)).flex_none().py_1().rounded(px(2.)).bg(col.opacity(if k + d == 0 { 0. } else { 0.12 }))
                         .text_center().text_sm().text_color(col).child(format!("{k} – {d}"))
                 }))
         }));
@@ -205,7 +208,7 @@ fn fights(g: &Game, x: &Ctx, cx: &mut App) -> AnyElement {
             .child(div().flex_1().truncate().child(x.name(&e.subject)))
             .child(ui::muted(format!("killed {k} · died {d}"), cx))
             .child(div().w(px(110.)).flex_none().child(ui::bar(if k + d == 0 { 0. } else { k as f32 / (k + d) as f32 }, p.win, cx)))
-            .child(div().w(px(36.)).flex_none().text_right().font_weight(FontWeight::SEMIBOLD)
+            .child(div().w(px(36.)).flex_none().flex().justify_end().font_family(ui::HEAD).text_size(px(22.))
                 .text_color(if net > 0 { p.win } else if net < 0 { p.loss } else { p.muted })
                 .child(format!("{}{net}", if net > 0 { "+" } else { "" })))
     }));
@@ -226,7 +229,7 @@ fn timeline(g: &Game, x: &Ctx, sel: usize, on_round: impl Fn(usize, &mut Window,
     let strip = h_flex().flex_wrap().gap_1().children(rs.iter().enumerate().map(|(i, r)| {
         let f = on_round.clone();
         let col = if r.won { p.win } else { p.loss };
-        div().id(("round", i)).size(px(34.)).rounded(px(6.)).flex().items_center().justify_center().text_sm().cursor_pointer()
+        div().id(("round", i)).size(px(34.)).rounded(px(2.)).flex().items_center().justify_center().text_sm().cursor_pointer()
             .bg(col.opacity(0.18)).text_color(col).border_1().border_color(if i == sel { p.accent } else { col.opacity(0.0) })
             .when(r.n > 0 && an::is_pistol(&g.m, r.n), |d| d.ml_3())
             .hover(|s| s.bg(col.opacity(0.3)))
@@ -244,7 +247,7 @@ fn timeline(g: &Game, x: &Ctx, sel: usize, on_round: impl Fn(usize, &mut Window,
         .child(div().text_color(if x.ally(id) { p.win } else { p.loss }).child(x.name(id)));
     let card = ui::card(cx)
         .child(h_flex().justify_between().items_center()
-            .child(div().text_lg().font_weight(FontWeight::SEMIBOLD).child(format!("Round {}", r.n + 1)))
+            .child(ui::title(format!("Round {}", r.n + 1), px(28.)).text_color(p.text))
             .child(ui::pill(format!("{} · {}", if r.won { "Won" } else { "Lost" }, r.reason), if r.won { p.win } else { p.loss })))
         .when(evs.is_empty(), |d| d.child(ui::muted("No kills this round.", cx)))
         .children(evs.iter().map(|(t, e)| {
