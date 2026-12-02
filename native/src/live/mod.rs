@@ -222,7 +222,7 @@ impl Render for LivePage {
             _ => Remote::Ready(()),
         };
         let body = ui::remote(&status, |_, cx| refresh(cx), cx, |_, _| div().into_any_element());
-        let mut col = ui::page_col("Live match", sub, Some(actions.into_any_element()), cx);
+        let mut col = ui::page_head(Some("In game"), "Live match", sub, Some(actions.into_any_element()), cx);
         col = if !matches!(status, Remote::Ready(_)) { col.child(body) }
             else if lobby.phase == Phase::Idle { col.child(idle(cx)) }
             else { col.child(header(&lobby, cx)).child(teams(&lobby, safe, cx)) };
@@ -247,28 +247,31 @@ fn idle(cx: &mut Context<LivePage>) -> AnyElement {
     let p = pal(cx);
     let list: Vec<Seen> = recent::latest(&state(cx).recent, 25).into_iter().cloned().collect();
     let counts: HashMap<String, usize> = list.iter().map(|s| (s.puuid.clone(), recent::times(&state(cx).recent, &s.puuid, ""))).collect();
-    v_flex().gap_4()
-        .child(ui::card_hot(cx).items_center().py(px(40.)).gap_2()
-            .child(ui::title("Waiting for a match", px(44.)).text_color(p.text))
-            .child(ui::muted("Queue up in VALORANT. Agent select and the match show up here on their own.", cx)))
-        .child(games::section("Recently played with", cx))
-        .child(if list.is_empty() {
-            ui::muted("Nobody yet. Players from your lobbies are remembered here.", cx).into_any_element()
-        } else {
-            v_flex().gap_2().children(list.iter().map(|s| {
+    let rows: Vec<_> = list.iter().map(|s| {
                 let name = s.name.clone().unwrap_or_else(|| format!("Hidden · {}", agent_name(&s.agent, cx)));
                 let n = counts.get(&s.puuid).copied().unwrap_or(1);
                 let side = if s.teammate { p.win } else { p.loss };
-                h_flex().relative().gap_3().items_center().pl(px(14.)).pr_3().py_2().rounded(px(2.)).bg(p.surface).border_1().border_color(p.line)
-                    .child(div().absolute().left_0().top_0().bottom_0().w(px(3.)).bg(side))
+                h_flex().gap_3().items_center().py(px(12.))
+                    .child(div().w(px(3.)).h(px(28.)).rounded(px(2.)).flex_none().bg(side))
                     .child(ui::agent_icon(&s.agent, px(36.), cx))
                     .child(v_flex().flex_1().min_w_0()
                         .child(div().font_weight(FontWeight::MEDIUM).truncate().child(name))
                         .child(ui::muted(format!("{} · {}", map_name(&s.map, cx), ui::ago(s.time)), cx)))
                     .when(n > 1, |d| d.child(ui::pill(format!("{n} matches"), p.gilt)))
                     .child(ui::pill(if s.teammate { "Teammate" } else { "Enemy" }, if s.teammate { p.win } else { p.loss }))
-            })).into_any_element()
-        })
+            }).collect();
+    let count = (!rows.is_empty()).then(|| SharedString::from(rows.len().to_string()));
+    v_flex().gap(px(22.))
+        .child(ui::card_hot(cx).items_center().py(px(36.)).gap_2()
+            .child(ui::title("Waiting for a match", px(24.)).text_color(p.text))
+            .child(ui::muted("Queue up in VALORANT. Agent select and the match show up here on their own.", cx)))
+        .child(v_flex().gap(px(14.))
+            .child(ui::section_head("Recently played with", count, px(15.), cx))
+            .child(if rows.is_empty() {
+                ui::muted("Nobody yet. Players from your lobbies are remembered here.", cx).into_any_element()
+            } else {
+                ui::card(cx).py(px(6.)).child(games::ruled(rows, cx)).into_any_element()
+            }))
         .into_any_element()
 }
 
@@ -279,15 +282,15 @@ fn header(l: &Lobby, cx: &mut Context<LivePage>) -> AnyElement {
     let mine = l.players.iter().find(|pl| pl.me).map(|pl| pl.agent.clone()).filter(|a| !a.is_empty());
     let right = match l.phase {
         Phase::Pregame => phase_left(cx).map(|t| v_flex().child(ui::label("Agent select ends in", cx))
-            .child(ui::title(clock(t), px(64.)).text_color(if t < 10. { p.loss } else { p.text }))),
+            .child(ui::title(clock(t), px(44.)).text_color(if t < 10. { p.loss } else { p.text }))),
         _ => my_status(cx).and_then(|s| s.score).map(|(a, b)| v_flex().child(ui::label("Score", cx))
-            .child(ui::title(format!("{a} – {b}"), px(64.)).text_color(p.text))),
+            .child(ui::title(format!("{a} – {b}"), px(44.)).text_color(p.text))),
     };
     let body = h_flex().size_full().pl(px(32.)).pr(px(28.)).gap(px(48.)).items_center()
         .child(v_flex().gap_1().min_w_0()
             .child(h_flex().gap_2().child(ui::pill(if l.phase == Phase::Pregame { "Agent select" } else { "Live" }, p.accent))
                 .when_some(mine.clone(), |d, a| d.child(ui::pill(agent_name(&a, cx), p.text))))
-            .child(ui::title(map_name(&l.map, cx), px(64.)).text_color(p.text))
+            .child(ui::title(map_name(&l.map, cx), px(44.)).text_color(p.text))
             .when(!l.queue.is_empty(), |d| d.child(ui::label(title_case(&l.queue.replace('_', " ")), cx))))
         .children(right);
     games::hero(px(200.), Some(&art), mine.as_deref(), body, cx).into_any_element()
@@ -305,12 +308,11 @@ fn teams(l: &Lobby, safe: bool, cx: &mut Context<LivePage>) -> AnyElement {
 fn team(title: &str, players: &[Player], l: &Lobby, groups: &HashMap<String, usize>, safe: bool, cx: &mut Context<LivePage>) -> AnyElement {
     let p = pal(cx);
     let side = if title == "Your team" { p.win } else { p.loss };
-    ui::card(cx).flex_1().min_w_0().gap_2().border_l(px(3.)).border_color(side)
-        .bg(linear_gradient(180., linear_color_stop(side.opacity(0.1), 0.), linear_color_stop(p.surface.opacity(0.88), 0.25)))
-        .child(h_flex().gap_2().items_baseline()
-            .child(ui::title(title.to_string(), px(26.)).text_color(side))
-            .child(ui::label(format!("{} players", players.len()), cx)))
-        .children(players.iter().map(|p| player_row(p, l, groups, safe, cx)))
+    let rows: Vec<_> = players.iter().map(|p| player_row(p, l, groups, safe, cx)).collect();
+    ui::card(cx).flex_1().min_w_0().gap_2()
+        .child(h_flex().gap_2().items_center().child(ui::dot(side))
+            .child(ui::section_head(title.to_string(), Some(format!("{} players", players.len()).into()), px(15.), cx).flex_1()))
+        .child(games::ruled(rows, cx))
         .into_any_element()
 }
 
@@ -340,13 +342,12 @@ fn player_row(pl: &Player, l: &Lobby, groups: &HashMap<String, usize>, safe: boo
         _ => None,
     };
 
-    let tint = games::agent_tint(&pl.agent, p.line2, cx);
-    h_flex().id(SharedString::from(format!("pl-{}", pl.puuid))).relative().gap_3().items_center().pl(px(14.)).pr_3().py_2()
-        .rounded(px(2.)).overflow_hidden().bg(p.surface2).border_1().border_color(if pl.me { p.accent.opacity(0.7) } else { p.line })
-        .when(!pl.card.is_empty() && !hidden_by_safe, |d| d.child(div().absolute().inset_0().opacity(0.14).child(ui::net_img_cover(&card, cx))))
-        .child(div().absolute().inset_0().bg(linear_gradient(90., linear_color_stop(tint.opacity(0.3), 0.), linear_color_stop(tint.opacity(0.), 0.45))))
-        .when_some(party, |d, c| d.child(div().absolute().left_0().top_0().bottom_0().w(px(4.)).bg(c)))
-        .when(!hidden_by_safe, |d| d.cursor_pointer().hover(|s| s.border_color(p.line2))
+    h_flex().id(SharedString::from(format!("pl-{}", pl.puuid))).relative().overflow_hidden().gap_3().items_center().px_2().py(px(10.))
+        .when(pl.me, |d| d.bg(p.accent.opacity(0.06)))
+        .when(!pl.card.is_empty() && !hidden_by_safe, |d| d.child(div().absolute().inset_0().opacity(0.08).child(ui::net_img_cover(&card, cx))))
+        // Party colour; a clear slot when solo so the rows stay aligned.
+        .child(div().relative().w(px(3.)).h(px(32.)).rounded(px(2.)).flex_none().when_some(party, |d, c| d.bg(c)))
+        .when(!hidden_by_safe, |d| d.cursor_pointer().hover(|s| s.bg(p.surface2))
             .on_click(cx.listener(move |this, _, _, cx| this.open(who.clone(), cx))))
         .child(div().relative().child(ui::agent_icon(&pl.agent, px(44.), cx)))
         .child(v_flex().relative().flex_1().min_w_0().gap(px(2.))
@@ -404,7 +405,7 @@ fn drawer(pl: &Player, games: &Remote<Vec<Game>>, cx: &mut Context<LivePage>) ->
         let p = pal(cx);
         div().flex().flex_wrap().gap_2().children(g.iter().enumerate().map(|(i, g)| {
             let id = g.id().to_string();
-            v_flex().id(("career", i)).w(px(160.)).gap_1().p_2().rounded(px(2.)).bg(p.surface).border_1().border_color(p.line)
+            v_flex().id(("career", i)).w(px(160.)).gap_1().p_2().rounded(px(8.)).bg(p.surface).border_1().border_color(p.line)
                 .border_t_2().border_color(if g.won { p.win } else { p.loss })
                 // Only named players open the full scoreboard; a hidden player's matches stay summaries.
                 .when(named, |d| d.cursor_pointer().hover(|s| s.bg(p.surface2))
@@ -419,7 +420,7 @@ fn drawer(pl: &Player, games: &Remote<Vec<Game>>, cx: &mut Context<LivePage>) ->
                     .child(ui::ago(g.started_ms())))
         })).into_any_element()
     });
-    v_flex().id("live-drawer").absolute().top_0().right_0().bottom_0().w(px(400.)).bg(p.bg2).border_l(px(3.)).border_color(p.accent)
+    v_flex().id("live-drawer").absolute().top_0().right_0().bottom_0().w(px(400.)).bg(p.bg2).border_l_1().border_color(p.line2)
         .p(px(20.)).gap_4().overflow_y_scroll()
         .on_click(|_, _, cx| cx.stop_propagation())
         .child(h_flex().justify_between().items_center()
@@ -433,7 +434,7 @@ fn drawer(pl: &Player, games: &Remote<Vec<Game>>, cx: &mut Context<LivePage>) ->
         .when(pl.vandal.is_some() || pl.phantom.is_some(), |d| d.child(v_flex().gap_2().child(ui::label("Equipped", cx))
             .child(h_flex().gap_3().children([&pl.vandal, &pl.phantom].into_iter().flatten().map(|sk| {
                 let name = content(cx).skin(&sk.skin).and_then(|(s, _)| s["displayName"].as_str().map(String::from)).unwrap_or_default();
-                v_flex().flex_1().gap_1().p_2().rounded(px(2.)).bg(p.surface).border_1().border_color(p.line)
+                v_flex().flex_1().gap_1().p_2().rounded(px(8.)).bg(p.surface).border_1().border_color(p.line)
                     .child(skin_img(sk, px(160.), px(48.), cx)).child(div().text_xs().text_color(p.muted).truncate().child(name))
             })))))
         .child(v_flex().gap_2().child(ui::label("Last matches", cx)).child(list))
