@@ -293,17 +293,17 @@ impl Strategies {
 
     fn tools(&self, cx: &mut Context<Self>) -> Div {
         let p = pal(cx);
-        ui::card_hot(cx)
-            .child(ui::label("Tool", cx))
+        ui::card(cx).gap(px(12.))
+            .child(ui::section_head("Tools", None, px(14.), cx))
             .child(h_flex().flex_wrap().gap_1().children(TOOLS.iter().enumerate().map(|(i, (t, name))| {
                 let t = *t;
                 let b = Button::new(("tool", i)).label(*name).small();
                 (if t == self.tool { b.primary() } else { b.ghost() }).on_click(cx.listener(move |this, _, _, cx| { this.tool = t; cx.notify(); }))
             })))
-            .child(ui::label("Colour", cx))
-            .child(h_flex().gap_1p5().children(COLORS.iter().enumerate().map(|(i, &c)| {
-                div().id(("col", i)).size(px(22.)).rounded(px(2.)).bg(board::color(c)).cursor_pointer()
-                    .border_2().border_color(if c == self.color { p.accent } else { p.line2 })
+            .child(ui::section_head("Colour", None, px(14.), cx))
+            .child(h_flex().gap(px(8.)).children(COLORS.iter().enumerate().map(|(i, &c)| {
+                div().id(("col", i)).size(px(22.)).rounded_full().bg(board::color(c)).cursor_pointer()
+                    .border_2().border_color(if c == self.color { p.text } else { p.line2 })
                     .on_click(cx.listener(move |this, _, _, cx| { this.color = c; cx.notify(); }))
             })))
             .when(self.tool == Tool::Text, |d| d.child(Input::new(&self.note).small()))
@@ -317,7 +317,7 @@ impl Strategies {
                 agents.sort_by(|a, b| a.1.cmp(&b.1));
                 d.child(h_flex().flex_wrap().gap_1().children(agents.into_iter().map(|(id, _)| {
                     let pick = id.clone();
-                    div().id(SharedString::from(format!("ag-{id}"))).rounded(px(2.)).border_2().cursor_pointer()
+                    div().id(SharedString::from(format!("ag-{id}"))).rounded(px(8.)).border_2().cursor_pointer()
                         .border_color(if id == self.agent { p.accent } else { transparent_black() })
                         .on_click(cx.listener(move |this, _, _, cx| { this.agent = pick.clone(); cx.notify(); }))
                         .child(ui::agent_icon(&id, px(30.), cx))
@@ -332,28 +332,28 @@ impl Render for Strategies {
         if self.map.is_empty() { if let Some(m) = all_maps.first() { self.map = m.0.clone(); } }
         let icon = all_maps.iter().find(|m| m.0 == self.map).map(|m| m.2.clone()).unwrap_or_default();
         let vp = window.viewport_size();
-        // Rail 232 + side panel 300 + paddings.
-        let size = (vp.height - px(260.)).min(vp.width - px(232. + 300. + 90.)).max(px(320.));
+        // Rail 232 + side panel 300 + page padding, gaps and the board card's padding.
+        let size = (vp.height - px(320.)).min(vp.width - px(232. + 300. + 120.)).max(px(320.));
 
         let mut items = self.items();
         items.extend(self.draft.clone());
         let steps = self.strategy().map(|s| s.steps.len()).unwrap_or(1);
 
-        // Map picker: banner tiles (the map's list art), red rule under the open map.
+        // Map picker: banner tiles (the map's list art) in one card, red underline on the open map.
         let c = content(cx);
         let p = pal(cx);
         let art = |id: &str, k: &str| c.maps.get(id).and_then(|m| m[k].as_str()).unwrap_or("").to_string();
         let splash = art(&self.map, "splash");
-        let map_row = h_flex().flex_wrap().gap_2().children(all_maps.iter().enumerate().map(|(i, (id, name, _))| {
+        let map_row = h_flex().flex_wrap().gap(px(10.)).children(all_maps.iter().enumerate().map(|(i, (id, name, _))| {
             let on = *id == self.map;
             let banner = art(id, "listViewIcon");
             let id = id.clone();
-            div().id(("map", i)).relative().w(px(140.)).h(px(46.)).rounded(px(2.)).overflow_hidden().cursor_pointer().bg(p.surface)
-                .border_1().border_color(if on { p.accent } else { p.line }).hover(|s| s.border_color(p.accent.opacity(0.6)))
+            div().id(("map", i)).relative().w(px(148.)).h(px(52.)).rounded(px(8.)).overflow_hidden().cursor_pointer().bg(p.surface2)
+                .border_1().border_color(if on { p.accent } else { p.line }).hover(|s| s.border_color(p.line2))
                 .child(div().absolute().inset_0().child(ui::net_img_cover(&banner, cx)))
                 .child(div().absolute().inset_0().bg(linear_gradient(90., linear_color_stop(p.bg.opacity(if on { 0.55 } else { 0.8 }), 0.), linear_color_stop(p.bg.opacity(if on { 0.05 } else { 0.45 }), 1.))))
-                .child(div().absolute().left(px(10.)).bottom(px(6.)).child(ui::title(name.clone(), px(22.)).text_color(if on { p.text } else { p.muted })))
-                .when(on, |d| d.child(div().absolute().bottom_0().left_0().w_full().h(px(3.)).bg(p.accent)))
+                .child(div().absolute().left(px(12.)).bottom(px(8.)).font_weight(FontWeight::BOLD).text_size(px(15.)).text_color(if on { p.text } else { p.muted }).child(name.clone()))
+                .when(on, |d| d.child(div().absolute().bottom_0().left_0().w_full().h(px(2.)).bg(p.accent)))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     if this.map != id {
                         this.map = id.clone();
@@ -373,7 +373,7 @@ impl Render for Strategies {
 
         let step_bar = h_flex().w(size).gap_2().items_center()
             .child(Button::new("prev").label("‹").small().ghost().disabled(self.step == 0).on_click(cx.listener(|this, _, _, cx| { this.step = this.step.saturating_sub(1); cx.notify(); })))
-            .child(div().text_sm().min_w(px(80.)).text_center().child(format!("Step {} / {steps}", self.step + 1)))
+            .child(div().font_family(ui::MONO).font_weight(FontWeight::BOLD).text_size(px(12.)).text_color(p.muted).min_w(px(80.)).text_center().child(format!("STEP {} / {steps}", self.step + 1)))
             .child(Button::new("next").label("›").small().ghost().disabled(self.step + 1 >= steps).on_click(cx.listener(|this, _, _, cx| { this.step += 1; cx.notify(); })))
             .child(Button::new("play").label(if self.playing.is_some() { "Stop" } else { "Play" }).small().disabled(steps < 2).on_click(cx.listener(|this, _, _, cx| this.toggle_play(cx))))
             .child(Button::new("add-step").label("+ Step").small().ghost().disabled(self.cur.is_none()).on_click(cx.listener(|this, _, _, cx| this.add_step(cx))))
@@ -389,15 +389,21 @@ impl Render for Strategies {
 
         let tools = self.tools(cx);
         let library = self.library(cx);
-        let page = ui::scroll("strategies", ui::page_col("Strategies", Some("Plan executes and retakes on the minimap. Saved on this PC.".into()), Some(actions.into_any_element()), cx)
-            .child(map_row)
-            .child(h_flex().gap_4().items_start()
-                .child(v_flex().gap_2().flex_none()
-                    .child(div().w(size).child(Input::new(&self.name).disabled(self.cur.is_none())))
-                    .child(board)
-                    .child(step_bar))
-                .child(v_flex().w(px(300.)).flex_none().gap_3().child(tools).child(library))));
-        ui::with_backdrop(ui::backdrop(&splash, 0.2, cx), page)
+        let n_maps = all_maps.len();
+        let picker = ui::card(cx).gap(px(12.))
+            .child(ui::section_head("Maps", Some(n_maps.to_string().into()), px(14.), cx))
+            .child(map_row);
+        let page = ui::scroll("strategies", ui::page_head(Some("Plan your rounds"), "Strategies", Some("Plan executes and retakes on the minimap. Saved on this PC.".into()), Some(actions.into_any_element()), cx)
+            .child(v_flex().gap(px(16.))
+                .child(picker)
+                .child(h_flex().gap(px(16.)).items_start()
+                    .child(ui::card(cx).flex_none().gap(px(12.))
+                        .child(div().w(size).child(Input::new(&self.name).disabled(self.cur.is_none())))
+                        .child(board)
+                        .child(ui::rule(cx))
+                        .child(step_bar))
+                    .child(v_flex().flex_1().min_w(px(300.)).gap(px(16.)).child(tools).child(library)))));
+        ui::with_backdrop(ui::backdrop(&splash, 0.1, cx), page)
     }
 }
 

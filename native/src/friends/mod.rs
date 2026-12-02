@@ -166,19 +166,39 @@ impl Render for Friends {
             .child(toggle("notif", rem.friend_notifications, "Reminders", |r| r.friend_notifications = !r.friend_notifications))
             .child(toggle("sound", rem.friend_notification_sound, "Sound", |r| r.friend_notification_sound = !r.friend_notification_sound));
 
-        let add = h_flex().gap_2()
-            .child(div().flex_1().child(Input::new(&self.search).cleanable(true)))
-            .child(div().w(px(260.)).child(Input::new(&self.add)))
-            .child(Button::new("send").label("Send request").on_click(cx.listener(|this, _, w, cx| this.send_request(w, cx))));
+        let p = pal(cx);
+        let add = ui::card(cx).p(px(22.)).gap(px(14.))
+            .child(v_flex().gap(px(4.))
+                .child(ui::title("Add a friend", px(20.)).text_color(p.text))
+                .child(div().text_size(px(13.)).text_color(p.muted).child("Send a request with their full Riot ID.")))
+            .child(h_flex().gap_2()
+                .child(div().flex_1().child(Input::new(&self.add)))
+                .child(Button::new("send").label("Send request").primary().on_click(cx.listener(|this, _, w, cx| this.send_request(w, cx)))));
 
         let requests = self.requests_card(cx);
         let friends = shared(cx).friends.clone();
         let q = self.search.read(cx).value().to_lowercase();
-        let list = ui::remote(&friends, |_, _| {}, cx, |f, cx| groups(f, &q, cx));
-        ui::scroll("friends", ui::page_col("Friends", None, Some(toggles.into_any_element()), cx)
-            .child(add)
-            .children(requests)
-            .child(list))
+        let search = Input::new(&self.search).cleanable(true);
+        let body = ui::remote(&friends, |_, _| {}, cx, move |f, cx| {
+            // Two panes: the friend list on the left, add / requests / who is playing on the right.
+            let p = pal(cx);
+            let all = rows(f);
+            let online = all.iter().filter(|r| r.status != Status::Offline).count();
+            let list = ui::card(cx).w(px(360.)).flex_none().p_0().gap_0()
+                .child(v_flex().p(px(14.)).gap(px(10.)).child(search)
+                    .child(div().px_1().font_family(ui::MONO).text_size(px(12.)).text_color(p.muted).child(format!("{online} ONLINE · {} FRIENDS", all.len()))))
+                .child(ui::rule(cx))
+                .child(list_pane(&all, &q, cx));
+            h_flex().gap(px(16.)).items_start()
+                .child(list)
+                .child(v_flex().flex_1().min_w_0().gap(px(16.)).child(add).children(requests).child(playing(&all, cx)))
+                .into_any_element()
+        });
+        let sub = shared(cx).friends.ready().map(|f| {
+            let r = rows(f);
+            SharedString::from(format!("{} of {} playing VALORANT right now.", r.iter().filter(|r| r.status != Status::Offline).count(), r.len()))
+        });
+        ui::scroll("friends", ui::page_col("Friends", sub, Some(toggles.into_any_element()), cx).child(body))
     }
 }
 
@@ -187,15 +207,19 @@ impl Friends {
         let incoming: Vec<Value> = self.requests.ready()?["requests"].as_array()?.iter().filter(|r| r["subscription"] == "pending_in").cloned().collect();
         if incoming.is_empty() { return None }
         let a = api(cx);
-        Some(v_flex().gap_2()
-            .child(section(&format!("Friend requests · {}", incoming.len()), pal(cx).gilt, cx))
+        let p = pal(cx);
+        Some(ui::card(cx).p(px(22.)).gap_0()
+            .child(div().pb(px(12.)).child(ui::section_head("Friend requests", Some(incoming.len().to_string().into()), px(15.), cx)))
             .children(incoming.into_iter().enumerate().map(|(i, r)| {
                 let name = r["game_name"].as_str().unwrap_or("").to_string();
                 let tag = r["game_tag"].as_str().unwrap_or("").to_string();
                 let puuid = r["puuid"].as_str().unwrap_or("").to_string();
                 let (a1, a2, n1, t1) = (a.clone(), a.clone(), name.clone(), tag.clone());
-                ui::card_hot(cx).flex_row().items_center().gap_3().py(px(10.))
-                    .child(h_flex().flex_1().gap_1().items_baseline().child(ui::title(name.clone(), px(22.)).text_color(pal(cx).text)).child(div().text_sm().text_color(pal(cx).muted).child(format!("#{tag}"))))
+                h_flex().items_center().gap_3().py(px(12.)).border_t_1().border_color(p.line)
+                    .child(avatar(&name, p.gilt, cx))
+                    .child(h_flex().flex_1().gap_1().items_baseline()
+                        .child(div().font_weight(FontWeight::SEMIBOLD).text_size(px(14.)).text_color(p.text).child(name.clone()))
+                        .child(div().text_size(px(12.)).text_color(p.muted).child(format!("#{tag}"))))
                     .child(Button::new(("accept", i)).small().primary().label("Accept").on_click(cx.listener(move |_, _, w, cx| {
                         let (a, n, t) = (a1.clone(), n1.clone(), t1.clone());
                         act(w, cx, async move { a.send_friend_request(n, t).await }, "Friend added", |this, cx| this.reload(cx));
@@ -208,91 +232,128 @@ impl Friends {
     }
 }
 
-/// Red tick and a display-type heading for a list section, tinted `color`.
+/// Section heading for a list: a small status dot tinted `color`, then the bold name.
 pub(crate) fn section(text: &str, color: Hsla, cx: &App) -> Div {
     h_flex().gap_2().items_center()
-        .child(div().w(px(3.)).h(px(18.)).bg(color))
-        .child(ui::title(text.to_string(), px(22.)).text_color(pal(cx).text))
+        .child(ui::dot(color))
+        .child(div().font_weight(FontWeight::BOLD).text_size(px(15.)).text_color(pal(cx).text).child(text.to_string()))
 }
 
-/// What a friend is doing, under their name. In a match the map is shown big, with the score.
-fn status_line(r: &Row, color: Hsla, cx: &App) -> Div {
+/// Round initial with a status dot on its corner.
+fn avatar(name: &str, color: Hsla, cx: &App) -> Div {
     let p = pal(cx);
+    div().relative().size(px(36.)).flex_none().rounded_full().bg(p.surface2).border_1().border_color(p.line2)
+        .flex().items_center().justify_center().font_weight(FontWeight::BOLD).text_size(px(14.)).text_color(p.text)
+        .child(name.chars().next().unwrap_or('?').to_uppercase().to_string())
+        .child(div().absolute().right(px(-1.)).bottom(px(-1.)).size(px(11.)).rounded_full().bg(color).border_2().border_color(p.surface))
+}
+
+fn status_color(st: Status, p: &crate::theme::Palette) -> Hsla {
+    match st { Status::InMatch => p.accent, Status::Queue | Status::AgentSelect => p.gilt, Status::Menus => p.win, Status::Offline => p.faint }
+}
+
+/// What a friend is doing, as one short line: "Ascent · Competitive · 7 – 5", "In queue · Unrated", "Offline".
+fn status_text(r: &Row, cx: &App) -> String {
     let q = queue_name(&r.queue);
     match r.status {
         Status::InMatch => {
             let map = content(cx).map(&r.map).and_then(|m| m["displayName"].as_str().map(String::from)).unwrap_or_else(|| "Match".into());
-            h_flex().gap_2().items_baseline()
-                .child(ui::title(map, px(24.)).text_color(p.text))
-                .children(r.score.map(|(a, e)| ui::title(format!("{a} – {e}"), px(24.)).text_color(color)))
-                .child(div().text_sm().text_color(p.muted).child(q))
+            match r.score { Some((a, e)) => format!("{map} · {q} · {a} – {e}"), None => format!("{map} · {q}") }
         }
-        Status::Queue | Status::AgentSelect => div().text_sm().text_color(p.muted).child(q),
-        _ => div(),
+        Status::Queue | Status::AgentSelect => format!("{} · {q}", r.status.title()),
+        s => s.title().into(),
     }
 }
 
-fn groups(f: &Value, q: &str, cx: &mut App) -> AnyElement {
+/// Remind toggle, with the time left while a watch runs.
+fn remind_button(r: &Row, cx: &App) -> Button {
+    let watch = reminders::watch_of(cx, &r.puuid).map(|w| w.left_ms(ui::now_ms()));
+    let (id, nm) = (r.puuid.clone(), r.name.clone());
+    let b = Button::new(SharedString::from(format!("rem-{id}"))).small()
+        .label(match watch { Some(ms) => format!("Reminding · {}h {}m", ms / 3_600_000, ms / 60_000 % 60), None => "Remind me".into() })
+        .on_click(move |_, _, cx| reminders::toggle(cx, &id, &nm));
+    if watch.is_some() { b.primary() } else { b.ghost() }
+}
+
+/// Left pane: every friend matching the search, grouped by status, each group headed by its count.
+fn list_pane(all: &[Row], q: &str, cx: &mut App) -> Div {
+    let p = pal(cx);
+    let shown: Vec<&Row> = all.iter().filter(|r| q.is_empty() || format!("{}#{}", r.name, r.tag).to_lowercase().contains(q)).collect();
+    let order = [Status::InMatch, Status::Queue, Status::AgentSelect, Status::Menus, Status::Offline];
+    let mut col = v_flex().px(px(8.)).pb(px(8.));
+    for st in order {
+        let rows: Vec<&Row> = shown.iter().copied().filter(|r| r.status == st).collect();
+        if rows.is_empty() { continue }
+        let color = status_color(st, &p);
+        col = col.child(h_flex().justify_between().px(px(8.)).pt(px(14.)).pb(px(6.)).text_size(px(12.)).text_color(p.muted)
+                .child(st.title()).child(div().font_family(ui::MONO).child(rows.len().to_string())))
+            .children(rows.into_iter().map(|r| {
+                let line = status_text(r, cx);
+                h_flex().gap(px(12.)).items_center().px(px(8.)).py(px(8.)).rounded(px(8.)).hover(|s| s.bg(p.surface2.opacity(0.5)))
+                    .when(st == Status::Offline, |d| d.opacity(0.7))
+                    .child(avatar(&r.name, color, cx))
+                    .child(v_flex().flex_1().min_w_0().gap(px(1.))
+                        .child(h_flex().gap_1().items_baseline().min_w_0()
+                            .child(div().font_weight(FontWeight::SEMIBOLD).text_size(px(14.)).text_color(p.text).truncate().child(r.name.clone()))
+                            .child(div().flex_none().text_size(px(12.)).text_color(p.muted).child(format!("#{}", r.tag))))
+                        .child(div().text_size(px(12.)).text_color(p.muted).truncate().child(line)))
+                    // Online friends have the button on their card in the right pane.
+                    .when(st == Status::Offline, |d| d.child(remind_button(r, cx)))
+            }));
+    }
+    if shown.is_empty() {
+        col = col.child(div().px(px(8.)).py(px(18.)).child(ui::muted(if all.is_empty() { "No friends yet." } else { "No friend matches that search." }, cx)));
+    }
+    col
+}
+
+/// Right pane: friends playing now, two cards per row with their player card, join / invite / remind.
+fn playing(all: &[Row], cx: &mut App) -> Div {
     let p = pal(cx);
     let mine = my_presence(cx).map(|m| m.party_id).unwrap_or_default();
-    let all = rows(f);
-    let online = all.iter().filter(|r| r.status != Status::Offline).count();
-    let total = all.len();
-    let shown: Vec<Row> = all.into_iter().filter(|r| q.is_empty() || format!("{}#{}", r.name, r.tag).to_lowercase().contains(q)).collect();
-    let order = [Status::InMatch, Status::Queue, Status::AgentSelect, Status::Menus, Status::Offline];
-    let now = ui::now_ms();
-    let mut col = v_flex().gap(px(22.)).child(h_flex().gap_2().items_baseline()
-        .child(ui::title(online.to_string(), px(34.)).text_color(p.accent))
-        .child(ui::label(format!("of {total} playing VALORANT"), cx)));
-    for st in order {
-        let rows: Vec<&Row> = shown.iter().filter(|r| r.status == st).collect();
-        if rows.is_empty() { continue }
-        let color = match st { Status::InMatch => p.accent, Status::Queue | Status::AgentSelect => p.gilt, Status::Menus => p.win, Status::Offline => p.faint };
-        col = col.child(v_flex().gap(px(6.))
-            .child(section(&format!("{} · {}", st.title(), rows.len()), color, cx))
-            .children(rows.into_iter().map(|r| {
-                let watch = reminders::watch_of(cx, &r.puuid).map(|w| w.left_ms(now));
-                let (id, nm) = (r.puuid.clone(), r.name.clone());
-                let can_join = !r.party.is_empty() && r.party != mine;
-                let can_invite = r.status != Status::Offline && !mine.is_empty() && r.party != mine;
-                let a = api(cx);
-                let (join_party, inv) = (r.party.clone(), (mine.clone(), r.name.clone(), r.tag.clone()));
-                let (a1, a2) = (a.clone(), a);
-                let jn = r.name.clone();
-                let art = (!r.card.is_empty() && st != Status::Offline).then(|| format!("https://media.valorant-api.com/playercards/{}/wideart.png", r.card));
-                let line = status_line(r, color, cx);
-                ui::card(cx).flex_row().items_center().gap_3().py(px(10.)).overflow_hidden()
-                    .when(st == Status::Offline, |d| d.opacity(0.7))
-                    // The friend's player card, faded in from the right.
-                    .children(art.map(|u| div().absolute().top_0().bottom_0().right_0().w(px(420.))
-                        .child(div().absolute().inset_0().opacity(0.4).child(ui::net_img_cover(&u, cx)))
-                        .child(div().absolute().inset_0().bg(linear_gradient(90., linear_color_stop(p.surface, 0.), linear_color_stop(p.surface.opacity(0.2), 1.))))))
-                    .child(div().absolute().left_0().top_0().bottom_0().w(px(3.)).bg(color))
-                    .child(v_flex().w(px(240.)).gap_0p5().overflow_hidden()
-                        .child(h_flex().gap_1().items_baseline()
-                            .child(ui::title(r.name.clone(), px(22.)).text_color(p.text).truncate())
-                            .child(div().text_sm().text_color(p.muted).child(format!("#{}", r.tag))))
-                        .child(h_flex().child(ui::pill(st.title(), color))))
-                    .child(div().flex_1().child(line))
-                    .when(can_join, |d| d.child(Button::new(SharedString::from(format!("join-{id}"))).small().ghost().label("Join").on_click(move |_, w, cx| {
-                        let (a, pid, n) = (a1.clone(), join_party.clone(), jn.clone());
-                        crate::friends::act_app(w, cx, async move { a.party_request_join(pid).await }, format!("Asked to join {n}"));
-                    })))
-                    .when(can_invite, |d| d.child(Button::new(SharedString::from(format!("inv-{id}"))).small().ghost().label("Invite").on_click(move |_, w, cx| {
-                        let (a, (pid, n, t)) = (a2.clone(), inv.clone());
-                        let msg = format!("Invited {n}");
-                        crate::friends::act_app(w, cx, async move { a.invite_to_party(pid, n, t).await }, msg);
-                    })))
-                    .child({
-                        let b = Button::new(SharedString::from(format!("rem-{id}"))).small()
-                            .label(match watch { Some(ms) => format!("Reminding · {}h {}m", ms / 3_600_000, ms / 60_000 % 60), None => "Remind me".into() })
-                            .on_click(move |_, _, cx| reminders::toggle(cx, &id, &nm));
-                        if watch.is_some() { b.primary() } else { b.ghost() }
-                    })
-            })));
-    }
-    if shown.is_empty() { col = col.child(ui::card(cx).child(ui::muted(if total == 0 { "No friends yet." } else { "No friend matches that search." }, cx))); }
-    col.into_any_element()
+    let on: Vec<&Row> = all.iter().filter(|r| r.status != Status::Offline).collect();
+    let head = h_flex().gap_2().items_center()
+        .child(ui::dot(p.win))
+        .child(div().font_weight(FontWeight::BOLD).text_size(px(16.)).text_color(p.text).child("Playing now"))
+        .child(div().font_family(ui::MONO).text_size(px(12.)).text_color(p.muted).child(on.len().to_string()));
+    let cards: Vec<AnyElement> = on.into_iter().map(|r| {
+        let color = status_color(r.status, &p);
+        let id = r.puuid.clone();
+        let can_join = !r.party.is_empty() && r.party != mine;
+        let can_invite = !mine.is_empty() && r.party != mine;
+        let a = api(cx);
+        let (join_party, inv) = (r.party.clone(), (mine.clone(), r.name.clone(), r.tag.clone()));
+        let (a1, a2) = (a.clone(), a);
+        let jn = r.name.clone();
+        let art = (!r.card.is_empty()).then(|| format!("https://media.valorant-api.com/playercards/{}/smallart.png", r.card));
+        let line = status_text(r, cx);
+        h_flex().w(relative(0.5)).p(px(6.)).child(
+            h_flex().w_full().h(px(92.)).rounded(px(10.)).overflow_hidden().bg(p.surface).border_1().border_color(p.line)
+                .child(div().size(px(92.)).flex_none().bg(p.surface2).children(art.map(|u| ui::net_img_cover(&u, cx))))
+                .child(v_flex().flex_1().min_w_0().px(px(14.)).gap(px(4.))
+                    .child(h_flex().gap_1().items_baseline().min_w_0()
+                        .child(div().font_weight(FontWeight::BOLD).text_size(px(15.)).text_color(p.text).truncate().child(r.name.clone()))
+                        .child(div().flex_none().text_size(px(12.)).text_color(p.muted).child(format!("#{}", r.tag))))
+                    .child(h_flex().gap_1p5().items_center().min_w_0().child(ui::dot(color))
+                        .child(div().text_size(px(12.)).text_color(p.muted).truncate().child(line)))
+                    .child(h_flex().gap_1().pt_1()
+                        .when(can_join, |d| d.child(Button::new(SharedString::from(format!("join-{id}"))).small().ghost().label("Join").on_click(move |_, w, cx| {
+                            let (a, pid, n) = (a1.clone(), join_party.clone(), jn.clone());
+                            crate::friends::act_app(w, cx, async move { a.party_request_join(pid).await }, format!("Asked to join {n}"));
+                        })))
+                        .when(can_invite, |d| d.child(Button::new(SharedString::from(format!("inv-{id}"))).small().ghost().label("Invite").on_click(move |_, w, cx| {
+                            let (a, (pid, n, t)) = (a2.clone(), inv.clone());
+                            let msg = format!("Invited {n}");
+                            crate::friends::act_app(w, cx, async move { a.invite_to_party(pid, n, t).await }, msg);
+                        })))
+                        .child(remind_button(r, cx)))))
+            .into_any_element()
+    }).collect();
+    let empty = cards.is_empty();
+    ui::card(cx).p(px(16.)).gap(px(6.))
+        .child(div().px(px(6.)).pt_1().child(head))
+        .when(empty, |d| d.child(div().px(px(6.)).py(px(12.)).child(ui::muted("Nobody is playing right now.", cx))))
+        .child(h_flex().flex_wrap().children(cards))
 }
 
 /// `act` for places without a view (row buttons): toast with the result.
