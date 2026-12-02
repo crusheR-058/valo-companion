@@ -104,6 +104,7 @@ pub fn summary_row(g: &Game, i: usize, cx: &mut App) -> AnyElement {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use core::prelude::v1::test; // gpui::* exports its own `test` macro, which shadows the std one
     use serde_json::json;
     #[test]
     fn session_counts_today_and_streak() {

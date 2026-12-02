@@ -155,6 +155,7 @@ pub fn init(cx: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use core::prelude::v1::test; // gpui::* exports its own `test` macro, which shadows the std one
     use serde_json::json;
     #[test]
     fn indexes_skins_levels_and_maps() {
