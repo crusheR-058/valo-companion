@@ -30,7 +30,7 @@ fn a(rgb_hex: u32, alpha: f32) -> Hsla {
     Rgba { r, g, b, a: alpha }.into()
 }
 
-pub fn palettes() -> [Palette; 5] {
+pub fn palettes() -> [Palette; 4] {
     [
         // Tactical navy, signal red and bone white.
         Palette { id: "kryptix", name: "KRYPTIX", dark: true,
@@ -42,9 +42,6 @@ pub fn palettes() -> [Palette; 5] {
         Palette { id: "crimson", name: "Crimson", dark: true,
             bg: c(0x140d10), bg2: c(0x181014), surface: c(0x1d1418), surface2: c(0x251a1f), line: a(0xf0e1e1, 0.08), line2: a(0xf0e1e1, 0.15),
             text: c(0xf1e6e3), muted: c(0xa2908f), faint: c(0x6f5f60), accent: c(0xe8a0a6), gilt: c(0xd9b27e), win: c(0x9fd8c5), loss: c(0xe8858d), accent_ink: c(0x1d0e11) },
-        Palette { id: "jade", name: "Jade", dark: true,
-            bg: c(0x0b1412), bg2: c(0x0e1916), surface: c(0x12201c), surface2: c(0x172924), line: a(0xe1f0e8, 0.08), line2: a(0xe1f0e8, 0.15),
-            text: c(0xe5efe9), muted: c(0x8aa197), faint: c(0x5a6f66), accent: c(0x9fe0b8), gilt: c(0xd8bd85), win: c(0x9fe0b8), loss: c(0xe09088), accent_ink: c(0x0b1a12) },
         Palette { id: "daylight", name: "Daylight", dark: false,
             bg: c(0xeef0f2), bg2: c(0xe6e9ec), surface: c(0xf8f9fa), surface2: c(0xffffff), line: a(0x0e1216, 0.08), line2: a(0x0e1216, 0.16),
             text: c(0x11161b), muted: c(0x5b636c), faint: c(0x8a929a), accent: c(0x1f8f7c), gilt: c(0x9a7333), win: c(0x1f8f7c), loss: c(0xb8484d), accent_ink: c(0xffffff) },
