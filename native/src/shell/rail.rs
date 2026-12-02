@@ -82,7 +82,7 @@ fn account(loop_state: Option<String>, cx: &mut App) -> AnyElement {
     let p = pal(cx);
     let s = shared(cx);
     let Some(ov) = s.overview.ready() else {
-        let t = if s.overview.is_loading() { "Connecting…" } else { "Riot Client not found" };
+        let t = match &s.overview { crate::rt::Remote::Failed(e) => super::gate::explain(e).0, _ => "Connecting…" };
         return div().px_2().text_sm().text_color(p.muted).child(t).into_any_element();
     };
     let name = ov["session"]["game_name"].as_str().unwrap_or("").to_string();
