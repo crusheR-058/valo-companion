@@ -3,6 +3,7 @@
 use crate::{
     api::{KC, RADIANITE, SKIN_TYPE, VP},
     background::api,
+    collection::{art_panel, fit_img, grid, tile},
     content::{Content, content},
     loadouts::owned::{BUDDY_TYPE, CARD_TYPE, SPRAY_TYPE, TITLE_TYPE},
     rt::{Remote, load},
@@ -111,11 +112,10 @@ impl Progression {
         if list.is_empty() { return div().into_any_element() }
         let refill = d["MissionMetadata"]["WeeklyRefillTime"].as_str().and_then(secs_until).filter(|s| *s > 0);
         let done = list.iter().filter(|m| m["Complete"] == true).count();
-        ui::card(cx).gap_1()
-            .child(h_flex().justify_between().items_center().pb_1()
-                .child(crate::friends::section(&format!("Missions · {done}/{}", list.len()), p.accent, cx))
-                .children(refill.map(|s| ui::muted(format!("New weeklies in {}", left(s)), cx))))
-            .children(list.into_iter().map(|m| {
+        let note = match refill { Some(s) => format!("{done}/{} done · new weeklies in {}", list.len(), left(s)), None => format!("{done}/{} done", list.len()) };
+        ui::card(cx).gap_0()
+            .child(div().pb_2().child(ui::section_head("Missions", Some(note.into()), px(15.), cx)))
+            .children(list.into_iter().enumerate().map(|(i, m)| {
                 let id = m["ID"].as_str().unwrap_or("");
                 let def = self.missions.iter().find(|x| x["uuid"].as_str().is_some_and(|u| u.eq_ignore_ascii_case(id)));
                 let title = def.and_then(|x| x["title"].as_str().or(x["displayName"].as_str())).unwrap_or("Mission").to_string();
@@ -129,15 +129,14 @@ impl Progression {
                 let complete = m["Complete"] == true;
                 let frac = if complete { 1. } else if need > 0 { have as f32 / need as f32 } else { 0. };
                 let color = if complete { p.win } else { p.accent };
-                v_flex().relative().gap_1().pl_3().pr_2().py_2().bg(p.surface2.opacity(0.6))
-                    .child(div().absolute().left_0().top_0().bottom_0().w(px(3.)).bg(color.opacity(if complete { 0.9 } else { 0.6 })))
+                v_flex().gap(px(6.)).py(px(10.)).when(i > 0, |d| d.border_t_1().border_color(p.line))
                     .child(h_flex().gap_2().items_center()
                         .child(div().flex_1().text_sm().when(complete, |d| d.text_color(p.muted)).child(title))
                         .when(!kind.is_empty(), |d| d.child(ui::pill(kind, p.muted)))
                         .when(xp > 0, |d| d.child(ui::muted(format!("{} XP", ui::thousands(xp)), cx)))
-                        .child(ui::title(if complete { "Done".to_string() } else if need > 0 { format!("{}/{}", ui::thousands(have), ui::thousands(need)) } else { String::new() }, px(20.))
+                        .child(ui::title(if complete { "Done".to_string() } else if need > 0 { format!("{}/{}", ui::thousands(have), ui::thousands(need)) } else { String::new() }, px(15.))
                             .w(px(110.)).text_right().text_color(if complete { p.win } else { p.text })))
-                    .child(div().h(px(2.)).w_full().bg(p.line).child(div().h_full().bg(color).w(relative(frac.clamp(0., 1.)))))
+                    .child(div().h(px(3.)).w_full().rounded_full().bg(p.line).child(div().h_full().rounded_full().bg(color).w(relative(frac.clamp(0., 1.)))))
             }))
             .into_any_element()
     }
@@ -156,40 +155,45 @@ impl Progression {
         let art = match agent {
             Some(a) => {
                 let u = a["fullPortrait"].as_str().unwrap_or("").to_string();
-                div().absolute().top_0().bottom_0().right_0().w(relative(0.6)).opacity(0.9).child(ui::net_img_cover(&u, cx)).into_any_element()
+                div().absolute().inset_0().child(ui::net_img_cover(&u, cx)).into_any_element()
             }
             None => {
                 let (_, icon) = next.first().map(|(_, r, _)| item_info(r["type"].as_str().unwrap_or(""), r["uuid"].as_str().unwrap_or(""), 1, &c)).unwrap_or_default();
                 // Player card rewards look best as their wide art.
                 let icon = icon.replace("/smallart.png", "/wideart.png");
-                div().absolute().top(px(24.)).right(px(24.)).child(ui::net_img(&icon, px(300.), px(150.), cx)).into_any_element()
+                div().absolute().inset_0().flex().items_center().justify_center().px(px(28.)).child(fit_img(&icon, px(150.), cx)).into_any_element()
             }
         };
-        ui::card_hot(cx).flex_1().min_w_0().h(px(330.)).overflow_hidden().p(px(20.)).gap_3()
-            .child(div().absolute().inset_0().bg(linear_gradient(90., linear_color_stop(p.surface, 0.3), linear_color_stop(tint.opacity(0.28), 1.))))
-            .child(art)
-            .child(div().absolute().inset_0().bg(linear_gradient(90., linear_color_stop(p.surface.opacity(0.95), 0.25), linear_color_stop(p.surface.opacity(0.), 0.7))))
-            .child(v_flex().relative().gap_1().w(relative(0.6))
-                .child(h_flex().gap_2().items_center()
-                    .child(ui::net_img(def["displayIcon"].as_str().unwrap_or(""), px(22.), px(22.), cx))
-                    .child(ui::label(label.to_string(), cx)))
-                .child(ui::title(def["displayName"].as_str().unwrap_or("").to_string(), px(30.)).text_color(p.text))
-                .child(h_flex().gap_2().items_baseline().pt_1()
-                    .child(ui::title(format!("Lv {reached}"), px(60.)).text_color(p.text))
-                    .child(ui::title(format!("/ {total}"), px(26.)).text_color(p.muted))))
-            .child(v_flex().relative().gap_1().w(relative(0.6)).child(if need > 0 {
-                v_flex().gap_1().child(div().h(px(3.)).w_full().bg(p.line2).child(div().h_full().bg(p.accent).w(relative((into as f32 / need as f32).clamp(0., 1.)))))
-                    .child(ui::label(format!("{} / {} XP to level {}", ui::thousands(into), ui::thousands(need), reached + 1), cx)).into_any_element()
-            } else { ui::pill("Complete", p.win).into_any_element() }))
+        let frac = if need > 0 { (into as f32 / need as f32).clamp(0., 1.) } else { 1. };
+        let progress = v_flex().flex_1().min_w_0().p(px(22.)).gap_1().border_r_1().border_color(p.line)
+            .child(h_flex().gap_2().items_center()
+                .child(ui::net_img(def["displayIcon"].as_str().unwrap_or(""), px(18.), px(18.), cx))
+                .child(ui::label(label.to_string(), cx)))
+            .child(ui::title(def["displayName"].as_str().unwrap_or("").to_string(), px(20.)).text_color(p.text))
+            .child(h_flex().gap_2().items_baseline().pt_2()
+                .child(ui::title(reached.to_string(), px(48.)).text_color(p.text))
+                .child(ui::label(format!("of {total} levels"), cx)))
             .child(div().flex_1())
-            .when(!next.is_empty(), |d| d.child(h_flex().relative().gap_2().children(next.into_iter().map(|(lv, r, _)| {
+            .child(div().h(px(4.)).w_full().rounded_full().bg(p.line2).child(div().h_full().rounded_full().bg(p.accent).w(relative(frac))))
+            .child(h_flex().justify_between().text_size(px(12.)).text_color(p.muted)
+                .child(if need > 0 { format!("{} / {} XP to level {}", ui::thousands(into), ui::thousands(need), reached + 1) } else { "Complete".into() })
+                .child(format!("{:.0}%", frac * 100.)));
+        let hero = h_flex().h(px(250.)).items_stretch()
+            .child(progress)
+            .child(div().relative().w(relative(0.45)).flex_none().overflow_hidden()
+                .child(div().absolute().inset_0().bg(linear_gradient(90., linear_color_stop(p.surface, 0.), linear_color_stop(tint.opacity(0.22), 1.))))
+                .child(art));
+        let rewards = (!next.is_empty()).then(|| v_flex().p(px(18.)).gap(px(12.)).border_t_1().border_color(p.line)
+            .child(ui::section_head("Next rewards", Some(format!("{} of {total}", next.len()).into()), px(15.), cx))
+            .child(grid(4).children(next.into_iter().enumerate().map(|(i, (lv, r, _))| {
                 let (name, icon) = item_info(r["type"].as_str().unwrap_or(""), r["uuid"].as_str().unwrap_or(""), r["amount"].as_i64().unwrap_or(1), &c);
-                v_flex().flex_1().min_w_0().items_center().gap_1().p_2().bg(p.bg.opacity(0.8)).border_1().border_color(p.line)
-                    .child(div().h(px(40.)).flex().items_center().child(ui::net_img(&icon, px(60.), px(38.), cx)))
-                    .child(div().text_xs().text_center().truncate().w_full().child(name))
-                    .child(ui::label(format!("Lv {lv}"), cx))
-            }))))
-            .into_any_element()
+                tile(cx).when(i == 0, |d| d.border_color(p.accent.opacity(0.6)))
+                    .child(h_flex().px(px(12.)).pt(px(10.)).justify_between().text_size(px(12.)).text_color(p.muted)
+                        .child(format!("Level {lv}")).when(i == 0, |d| d.child("Next")))
+                    .child(art_panel(px(76.), cx).child(fit_img(&icon, px(56.), cx)))
+                    .child(div().px(px(12.)).pb(px(10.)).min_w_0().truncate().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).child(name))
+            }))));
+        ui::card_hot(cx).p_0().gap_0().overflow_hidden().child(hero).children(rewards).into_any_element()
     }
 }
 
@@ -205,7 +209,7 @@ impl Render for Progression {
         let p = pal(cx);
         let c = content(cx);
         let actions = Button::new("refresh").label("Refresh").on_click(cx.listener(|this, _, _, cx| this.reload(cx))).into_any_element();
-        let page = ui::page_col("Progression", Some("Account level, missions, the battle pass and your contracts.".into()), Some(actions), cx);
+        let page = ui::page_head(Some("Season progress"), "Progression", Some("Account level, missions, the battle pass and your contracts.".into()), Some(actions), cx);
         let h = cx.entity().downgrade();
         let retry = move |_: &mut Window, cx: &mut App| { h.update(cx, |t, cx| t.reload(cx)).ok(); };
 
@@ -215,8 +219,8 @@ impl Render for Progression {
             let first_win = x["NextTimeFirstWinAvailable"].as_str().and_then(secs_until);
             ui::card(cx).flex_1()
                 .child(ui::label("Account level", cx))
-                .child(ui::title(lv.to_string(), px(52.)).text_color(p.text))
-                .child(div().h(px(3.)).w_full().bg(p.line2).child(div().h_full().bg(p.accent).w(relative((xp as f32 / XP_PER_LEVEL as f32).clamp(0., 1.)))))
+                .child(ui::title(lv.to_string(), px(38.)).text_color(p.text))
+                .child(div().h(px(4.)).w_full().rounded_full().bg(p.line2).child(div().h_full().rounded_full().bg(p.accent).w(relative((xp as f32 / XP_PER_LEVEL as f32).clamp(0., 1.)))))
                 .child(ui::muted(format!("{} / {} XP to level {}", ui::thousands(xp), ui::thousands(XP_PER_LEVEL), lv + 1), cx))
                 .children(first_win.map(|s| if s <= 0 { ui::pill("First win bonus ready", p.win) } else { ui::pill(format!("First win bonus in {}", left(s)), p.muted) }))
                 .into_any_element()
@@ -228,7 +232,7 @@ impl Render for Progression {
                 let ends = t["DailyRewards"]["RemainingLifetimeSeconds"].as_i64();
                 ui::card(cx).flex_1()
                     .child(ui::label("Daily ticket", cx))
-                    .child(ui::title(format!("{done}/{}", ms.len()), px(52.)).text_color(p.text))
+                    .child(ui::title(format!("{done}/{}", ms.len()), px(38.)).text_color(p.text))
                     .child(h_flex().gap_2().children(ms.iter().map(|m| {
                         let n = m["Progress"].as_i64().unwrap_or(0).min(TICKET_STEPS);
                         div().flex_1().child(ui::bar(n as f32 / TICKET_STEPS as f32, if n >= TICKET_STEPS { p.win } else { p.accent }, cx))
@@ -238,10 +242,10 @@ impl Render for Progression {
             }
             _ => div().into_any_element(),
         };
-        let top = h_flex().gap_3().items_start().child(level).child(ticket);
+        let top = h_flex().gap(px(16.)).items_stretch().child(level).child(ticket);
 
         let body = ui::remote(&self.contracts, retry, cx, |_, _| div().into_any_element());
-        let Some(d) = self.contracts.ready().cloned() else { return ui::scroll("progression", page.child(top).child(body)) };
+        let Some(d) = self.contracts.ready().cloned() else { return ui::scroll("progression", page.child(v_flex().gap(px(16.)).child(top).child(body))) };
         let mine = |id: &str| d["Contracts"].as_array().into_iter().flatten().find(|x| x["ContractDefinitionID"].as_str().is_some_and(|i| i.eq_ignore_ascii_case(id))).cloned();
         let now = now_iso();
         let active_acts: Vec<String> = c.seasons.list.iter()
@@ -250,7 +254,7 @@ impl Render for Progression {
         let pass = c.contracts.list.iter().find(|x| x["content"]["relationType"] == "Season"
             && x["content"]["relationUuid"].as_str().is_some_and(|u| active_acts.contains(&u.to_lowercase()))).cloned();
         let agent = d["ActiveSpecialContract"].as_str().and_then(|id| c.contracts.get(id)).cloned();
-        let mut cards = h_flex().gap_3().items_start();
+        let mut cards = v_flex().gap(px(16.));
         if let Some(def) = &pass { let m = mine(def["uuid"].as_str().unwrap_or("")); cards = cards.child(self.contract("Battle pass", def, m.as_ref(), cx)); }
         if let Some(def) = &agent { let m = mine(def["uuid"].as_str().unwrap_or("")); cards = cards.child(self.contract("Agent contract", def, m.as_ref(), cx)); }
         let missions = self.missions(&d, cx);
@@ -260,11 +264,11 @@ impl Render for Progression {
                 let def = c.contracts.get(x["ContractDefinitionID"].as_str()?)?;
                 Some((def["displayName"].as_str()?.to_string(), x["ProgressionLevelReached"].as_i64()?))
             }).collect();
-        let all = ui::card(cx).gap_0().child(div().pb_2().child(crate::friends::section(&format!("All contracts · {}", started.len()), p.accent, cx)))
-            .children(started.into_iter().enumerate().map(|(i, (n, lv))| h_flex().justify_between().items_center().px_2().py_1().text_sm()
-                .when(i % 2 == 0, |d| d.bg(p.surface2.opacity(0.5)))
-                .child(n).child(ui::title(format!("Lv {lv}"), px(20.)).text_color(p.muted))));
-        ui::scroll("progression", page.child(cards).child(top).child(missions).child(all))
+        let all = ui::card(cx).gap_0().child(div().pb_2().child(ui::section_head("All contracts", Some(started.len().to_string().into()), px(15.), cx)))
+            .children(started.into_iter().enumerate().map(|(i, (n, lv))| h_flex().justify_between().items_center().py(px(10.)).text_sm()
+                .when(i > 0, |d| d.border_t_1().border_color(p.line))
+                .child(n).child(div().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).text_color(p.muted).child(format!("Lv {lv}")))));
+        ui::scroll("progression", page.child(v_flex().gap(px(16.)).child(cards).child(top).child(missions).child(all)))
     }
 }
 

@@ -119,32 +119,35 @@ impl Leaderboard {
         // Top three as podium cards on the first unfiltered page; everyone else in the table.
         let podium = self.page == 0 && self.query.is_empty() && players.len() >= 3;
         let (top, rest) = players.split_at(if podium { 3 } else { 0 });
-        let header = h_flex().gap_3().px_3().py_1()
-            .child(div().w(px(72.)).child(ui::label("Rank", cx)))
+        let header = h_flex().gap_3().px(px(8.)).pb(px(10.))
+            .child(div().w(px(64.)).child(ui::label("Rank", cx)))
             .child(div().w(px(32.)))
             .child(div().flex_1().child(ui::label("Player", cx)))
             .child(div().w(px(170.)).child(ui::label("Tier", cx)))
-            .child(div().w(px(80.)).flex().justify_end().child(ui::label("Rating", cx)))
-            .child(div().w(px(80.)).flex().justify_end().child(ui::label("Wins", cx)));
+            .child(div().w(px(90.)).flex().justify_end().child(ui::label("RR", cx)))
+            .child(div().w(px(70.)).flex().justify_end().child(ui::label("Wins", cx)));
         let table = v_flex().children(rest.iter().enumerate().map(|(i, pl)| {
             let (anon, id) = who(pl);
             let card = pl["PlayerCardID"].as_str().filter(|_| !anon).map(|c| format!("https://media.valorant-api.com/playercards/{c}/smallart.png")).unwrap_or_default();
-            h_flex().id(("lb", i)).gap_3().items_center().px_3().py_1p5().border_l(px(2.)).border_color(gpui::transparent_black())
-                .bg(if i % 2 == 0 { p.surface.opacity(0.9) } else { p.bg2.opacity(0.6) })
-                .when(!anon, |d| d.cursor_pointer().hover(|s| s.bg(p.surface2).border_color(p.accent)).on_click({
+            let (name, tag) = id.rsplit_once('#').map(|(n, t)| (n.to_string(), t.to_string())).unwrap_or_default();
+            h_flex().id(("lb", i)).gap_3().items_center().px(px(8.)).py(px(10.)).rounded(px(8.)).border_t_1().border_color(p.line)
+                .when(!anon, |d| d.cursor_pointer().hover(|s| s.bg(p.surface2)).on_click({
                     let id = id.clone();
                     move |_, _, cx| navigate(cx, PageId::Players, Some(id.clone()))
                 }))
-                .child(ui::title(format!("#{}", pl["leaderboardRank"].as_i64().unwrap_or(0)), px(24.)).w(px(72.)).text_color(p.accent))
-                .child(div().size(px(32.)).flex_none().overflow_hidden().bg(p.surface2).child(ui::net_img(&card, px(32.), px(32.), cx)))
-                .child(div().flex_1().min_w_0().truncate().font_weight(FontWeight::MEDIUM).when(anon, |d| d.text_color(p.muted)).child(if anon { "Secret agent".to_string() } else { id }))
+                .child(div().w(px(64.)).font_weight(FontWeight::BOLD).text_size(px(15.)).text_color(p.text).child(format!("#{}", pl["leaderboardRank"].as_i64().unwrap_or(0))))
+                .child(div().size(px(32.)).flex_none().rounded(px(6.)).overflow_hidden().bg(p.surface2).child(ui::net_img(&card, px(32.), px(32.), cx)))
+                .child(h_flex().flex_1().min_w_0().gap_2().items_baseline()
+                    .child(div().min_w_0().truncate().font_weight(FontWeight::SEMIBOLD).text_size(px(15.)).text_color(if anon { p.muted } else { p.text })
+                        .child(if anon { "Secret agent".to_string() } else { name }))
+                    .when(!anon && !tag.is_empty(), |d| d.child(div().flex_none().text_size(px(12.)).text_color(p.muted).child(format!("#{tag}")))))
                 .child(div().w(px(170.)).child(ui::rank_chip(pl["competitiveTier"].as_i64().unwrap_or(0), None, cx)))
-                .child(ui::title(format!("{} RR", pl["rankedRating"].as_i64().unwrap_or(0)), px(22.)).w(px(80.)).text_right().text_color(p.text))
-                .child(div().w(px(80.)).text_right().text_sm().text_color(p.muted).child(format!("{} wins", pl["numberOfWins"].as_i64().unwrap_or(0))))
+                .child(div().w(px(90.)).text_right().font_weight(FontWeight::BOLD).text_size(px(15.)).text_color(p.text).child(ui::thousands(pl["rankedRating"].as_i64().unwrap_or(0))))
+                .child(div().w(px(70.)).text_right().text_size(px(13.)).text_color(p.muted).child(pl["numberOfWins"].as_i64().unwrap_or(0).to_string()))
         }));
-        v_flex().gap_4()
-            .when(podium, |d| d.child(h_flex().gap_3().items_end().children([1usize, 0, 2].map(|k| podium_card(&top[k], k, cx)))))
-            .when(!rest.is_empty(), |d| d.child(v_flex().border_1().border_color(p.line).child(header).child(table)))
+        v_flex().gap(px(16.))
+            .when(podium, |d| d.child(h_flex().gap(px(14.)).items_end().children([1usize, 0, 2].map(|k| podium_card(&top[k], k, cx)))))
+            .when(!rest.is_empty(), |d| d.child(ui::card(cx).gap_0().child(header).child(table)))
             .into_any_element()
     }
 }
@@ -162,20 +165,21 @@ fn podium_card(pl: &Value, place: usize, cx: &mut App) -> AnyElement {
     let art = pl["PlayerCardID"].as_str().filter(|_| !anon).map(|c| format!("https://media.valorant-api.com/playercards/{c}/largeart.png"));
     let color = [p.gilt, p.text, p.accent][place];
     let (name, tag) = id.rsplit_once('#').map(|(n, t)| (n.to_string(), t.to_string())).unwrap_or_default();
-    div().id(("podium", place)).flex_1().min_w_0().h(px([300., 260., 240.][place])).relative().overflow_hidden().bg(p.surface).border_1().border_color(p.line2)
-        .when(!anon, |d| d.cursor_pointer().hover(|s| s.border_color(p.accent)).on_click(move |_, _, cx| navigate(cx, PageId::Players, Some(id.clone()))))
-        .children(art.map(|u| div().absolute().inset_0().opacity(0.75).child(ui::net_img_cover(&u, cx))))
-        .child(div().absolute().inset_0().bg(linear_gradient(180., linear_color_stop(p.bg.opacity(0.), 0.3), linear_color_stop(p.bg.opacity(0.95), 0.85))))
-        .child(div().absolute().top_0().left_0().right_0().h(px(3.)).bg(color))
-        .child(v_flex().absolute().inset_0().p_3().gap_1().justify_between()
-            .child(ui::title(format!("#{}", pl["leaderboardRank"].as_i64().unwrap_or(0)), px(56.)).text_color(color))
-            .child(v_flex().gap_1()
-                .child(ui::title(if anon { "Secret agent".to_string() } else { name }, px(28.)).truncate().text_color(if anon { p.muted } else { p.text }))
-                .when(!anon && !tag.is_empty(), |d| d.child(div().text_xs().text_color(p.muted).child(format!("#{tag}"))))
-                .child(h_flex().justify_between().items_center().pt_1().border_t_1().border_color(p.line)
+    div().id(("podium", place)).flex_1().min_w_0().h(px([290., 250., 230.][place])).relative().overflow_hidden().rounded(px(12.)).bg(p.surface).border_1().border_color(p.line)
+        .when(!anon, |d| d.cursor_pointer().hover(|s| s.border_color(p.line2)).on_click(move |_, _, cx| navigate(cx, PageId::Players, Some(id.clone()))))
+        .children(art.map(|u| div().absolute().inset_0().opacity(0.6).child(ui::net_img_cover(&u, cx))))
+        .child(div().absolute().inset_0().bg(linear_gradient(180., linear_color_stop(p.bg.opacity(0.), 0.25), linear_color_stop(p.surface, 0.8))))
+        .child(v_flex().absolute().inset_0().p(px(18.)).gap_1().justify_between()
+            .child(ui::title(format!("#{}", pl["leaderboardRank"].as_i64().unwrap_or(0)), px(38.)).text_color(color))
+            .child(v_flex().gap(px(10.))
+                .child(v_flex()
+                    .child(ui::title(if anon { "Secret agent".to_string() } else { name }, px(22.)).truncate().text_color(if anon { p.muted } else { p.text }))
+                    .when(!anon && !tag.is_empty(), |d| d.child(div().text_size(px(12.)).text_color(p.muted).child(format!("#{tag}")))))
+                .child(h_flex().justify_between().items_center().pt(px(10.)).border_t_1().border_color(p.line)
                     .child(ui::rank_chip(pl["competitiveTier"].as_i64().unwrap_or(0), None, cx))
-                    .child(ui::title(format!("{} RR", pl["rankedRating"].as_i64().unwrap_or(0)), px(24.)).text_color(p.text)))
-                .child(ui::label(format!("{} wins", pl["numberOfWins"].as_i64().unwrap_or(0)), cx))))
+                    .child(h_flex()
+                        .child(ui::stat_cell("RR", ui::thousands(pl["rankedRating"].as_i64().unwrap_or(0)), p.text, cx))
+                        .child(ui::stat_cell("Wins", pl["numberOfWins"].as_i64().unwrap_or(0).to_string(), p.muted, cx).border_l_1().border_color(p.line))))))
         .into_any_element()
 }
 
@@ -203,28 +207,40 @@ impl Render for Leaderboard {
                 .on_click(cx.listener(move |this, _, _, cx| { this.region = Some(r.to_string()); this.page = 0; this.reload(cx); }))
         }));
         let pager = h_flex().gap_2().items_center()
-            .child(Button::new("prev").label("‹").small().ghost().disabled(self.page == 0).on_click(cx.listener(|this, _, _, cx| { this.page -= 1; this.reload(cx); })))
-            .child(div().text_sm().child(format!("Page {} / {pages}", self.page + 1)))
-            .child(Button::new("next").label("›").small().ghost().disabled(self.page + 1 >= pages).on_click(cx.listener(|this, _, _, cx| { this.page += 1; this.reload(cx); })));
+            .child(Button::new("prev").label("‹ Prev").small().ghost().disabled(self.page == 0).on_click(cx.listener(|this, _, _, cx| { this.page -= 1; this.reload(cx); })))
+            .child(div().text_size(px(12.)).text_color(pal(cx).muted).child(format!("{} / {pages}", self.page + 1)))
+            .child(Button::new("next").label("Next ›").small().ghost().disabled(self.page + 1 >= pages).on_click(cx.listener(|this, _, _, cx| { this.page += 1; this.reload(cx); })));
 
         let board = match &self.board {
             Remote::Ready(d) => { let d = d.clone(); self.rows(&d, cx) }
             r => ui::remote(r, |_, _| {}, cx, |_, _| div().into_any_element()),
         };
-        let sub = if total > 0 { Some(format!("{} ranked players in {}", ui::thousands(total as i64), region.to_uppercase()).into()) } else { None };
+        let p = pal(cx);
+        let first = self.page * PAGE + 1;
+        let last = ((self.page + 1) * PAGE).min(total.max(first));
+        let kpis = (total > 0).then(|| ui::kpis(vec![
+            (ui::thousands(total as i64).into(), "Ranked players".into()),
+            (format!("{first}–{last}").into(), "Ranks in view".into()),
+            (region.to_uppercase().into(), "Region".into()),
+        ], cx));
+        let summary = if total > 0 { format!("RANKS {first}–{last} OF {}   ·   PAGE {} / {pages}", ui::thousands(total as i64), self.page + 1) } else { "LOADING".into() };
+        let toolbar = ui::card(cx).gap_0()
+            .child(h_flex().w_full().gap_3().items_center().pb(px(12.))
+                .child(div().flex_1().min_w_0().child(Input::new(&self.search)))
+                .when(!self.query.is_empty(), |d| d.child(Button::new("clear").label("Clear search").small().ghost().on_click(cx.listener(|this, _, window, cx| {
+                    this.query.clear();
+                    this.page = 0;
+                    this.search.update(cx, |s, cx| s.set_value("", window, cx));
+                    this.reload(cx);
+                }))))
+                .child(region_row))
+            .child(h_flex().w_full().pb(px(12.)).child(act_row))
+            .child(h_flex().w_full().justify_between().items_center().pt(px(10.)).border_t_1().border_color(p.line)
+                .child(div().font_family(ui::MONO).text_size(px(11.)).text_color(p.muted).child(summary))
+                .child(pager));
 
-        ui::scroll("leaderboard", ui::page_col("Leaderboard", sub, None, cx)
-            .child(act_row)
-            .child(h_flex().gap_3().items_center().justify_between()
-                .child(h_flex().gap_3().items_center().child(region_row).child(div().w(px(280.)).child(Input::new(&self.search).small()))
-                    .when(!self.query.is_empty(), |d| d.child(Button::new("clear").label("Clear search").small().ghost().on_click(cx.listener(|this, _, window, cx| {
-                        this.query.clear();
-                        this.page = 0;
-                        this.search.update(cx, |s, cx| s.set_value("", window, cx));
-                        this.reload(cx);
-                    })))))
-                .child(pager))
-            .child(board))
+        ui::scroll("leaderboard", ui::page_head(Some("Ranked ladder"), "Leaderboard", Some("The top of competitive, by act and region.".into()), kpis, cx)
+            .child(v_flex().gap(px(16.)).child(toolbar).child(board)))
     }
 }
 
