@@ -68,6 +68,11 @@ fn main() {
             },
         ).expect("open main window");
         crate::overlay::init(cx);
+        // Feature hooks (each a no-op until its feature needs one).
+        dashboard::init(cx); live::init(cx); history::init(cx); stats::init(cx); player_search::init(cx);
+        friends::init(cx); activity::init(cx); party::init(cx); chat::init(cx);
+        shop::init(cx); collection::init(cx); loadouts::init(cx); weapons::init(cx);
+        progression::init(cx); leaderboard::init(cx); strategies::init(cx); journal::init(cx); memo::init(cx); settings::init(cx);
         cx.on_window_closed(|cx, _| if cx.windows().is_empty() { cx.quit() }).detach();
         cx.activate(true);
     });

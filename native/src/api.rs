@@ -36,6 +36,12 @@ impl Api {
     }
     fn r(&self) -> &Riot { &self.0.riot }
 
+    /// Raw Riot call for feature modules that need an endpoint not wrapped below.
+    /// `{puuid}` in `path` becomes your id. Base: Local (Riot Client), Pd, Glz, Shared.
+    pub async fn call(&self, base: crate::riot::Base, method: Method, path: &str, body: Option<Value>) -> R {
+        self.r().call(base, method, path, body).await
+    }
+
     async fn mmr(&self, puuid: &str) -> R {
         let key = format!("mmr:{puuid}");
         if let Some((t, v)) = self.0.memo.lock().unwrap().get(&key) {

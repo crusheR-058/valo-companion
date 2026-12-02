@@ -158,3 +158,6 @@ fn performance(games: &[Game], cx: &mut App) -> AnyElement {
             })))
         .into_any_element()
 }
+
+/// App-start hook (background polls, windows, tray…). Called once from main.
+pub fn init(_cx: &mut App) {}
