@@ -21,6 +21,8 @@ impl Game {
     pub fn acs(&self) -> f64 {
         self.p["stats"]["score"].as_f64().unwrap_or(0.) / self.p["stats"]["roundsPlayed"].as_f64().unwrap_or(1.).max(1.)
     }
+    /// Deathmatch and similar modes report 0–1 rounds, so their score per round is meaningless.
+    pub fn has_acs(&self) -> bool { self.p["stats"]["roundsPlayed"].as_i64().unwrap_or(0) >= 2 }
     pub fn agent(&self) -> &str { self.p["characterId"].as_str().unwrap_or("") }
     pub fn map_id(&self) -> &str { self.m["matchInfo"]["mapId"].as_str().unwrap_or("") }
     pub fn queue(&self) -> &str { self.m["matchInfo"]["queueID"].as_str().unwrap_or("") }
@@ -34,6 +36,12 @@ impl Game {
         let theirs = teams.iter().find(|t| t["teamId"] != team).and_then(|t| t["roundsWon"].as_i64()).unwrap_or(0);
         format!("{mine} – {theirs}")
     }
+}
+
+/// Mean ACS over the matches that have rounds (0 when none do).
+pub fn avg_acs<'a>(games: impl IntoIterator<Item = &'a Game>) -> f64 {
+    let (sum, n) = games.into_iter().filter(|g| g.has_acs()).fold((0., 0), |(s, n), g| (s + g.acs(), n + 1));
+    if n == 0 { 0. } else { sum / n as f64 }
 }
 
 /// Builds a Game from match details for `puuid`.
@@ -104,11 +112,11 @@ pub fn match_row(g: &Game, i: usize, acs: bool, cx: &mut App) -> Stateful<Div> {
         ui::stat_cell("Score", g.score().replace(" – ", "-"), p.text, cx),
         ui::stat_cell("KDA", format!("{}/{}/{}", g.kills(), g.deaths(), g.assists()), p.text, cx),
     ];
-    if acs { cells.push(ui::stat_cell("ACS", format!("{:.0}", g.acs()), p.text, cx)); }
+    if acs { cells.push(ui::stat_cell("ACS", if g.has_acs() { format!("{:.0}", g.acs()) } else { "—".into() }, p.text, cx)); }
     v_flex().id(("match", i)).relative().overflow_hidden().flex_none().rounded(px(12.)).bg(p.surface).border_1().border_color(p.line)
         .cursor_pointer().hover(|s| s.border_color(p.line2))
         .child(h_flex().relative().h(px(96.)).px(px(18.)).gap_4().items_center()
-            .child(div().absolute().top_0().bottom_0().left_0().w(relative(0.55)).opacity(0.35).child(ui::net_img_cover(&strip, cx)))
+            .child(div().absolute().top_0().bottom_0().left_0().w(relative(0.55)).overflow_hidden().opacity(0.35).child(ui::net_img_cover(&strip, cx)))
             .child(div().absolute().inset_0().bg(linear_gradient(90., linear_color_stop(p.surface.opacity(0.), 0.), linear_color_stop(p.surface, 0.55))))
             .child(div().absolute().left_0().top_0().bottom_0().w(px(3.)).bg(res))
             .child(v_flex().relative().flex_1().min_w_0().gap_1p5()
@@ -236,5 +244,8 @@ mod tests {
         assert!(g.won);
         assert_eq!(g.score(), "13 – 9");
         assert_eq!(g.acs(), 250.);
+        let dm = game_of(json!({ "players": [{ "subject": "me", "stats": { "score": 3000, "roundsPlayed": 1 } }] }), "me").unwrap();
+        assert!(!dm.has_acs());
+        assert_eq!(avg_acs([&g, &dm]), 250.);
     }
 }

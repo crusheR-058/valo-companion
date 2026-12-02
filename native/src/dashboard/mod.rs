@@ -139,7 +139,7 @@ fn performance(games: &[Game], cx: &mut App) -> AnyElement {
     let kills: i64 = games.iter().map(Game::kills).sum();
     let deaths: i64 = games.iter().map(Game::deaths).sum();
     let kd = kills as f64 / deaths.max(1) as f64;
-    let acs = games.iter().map(Game::acs).sum::<f64>() / n as f64;
+    let acs = games::avg_acs(games.iter());
     let c = content(cx);
     let top = games::top_agent(games).and_then(|(id, k)| c.agent(&id).map(|a| (id, a.clone(), k)));
     let big = |v: String, color: Hsla| ui::title(v, px(32.)).text_color(color);

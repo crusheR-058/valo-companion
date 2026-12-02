@@ -263,7 +263,7 @@ fn remind_button(r: &Row, cx: &App) -> Button {
     let watch = reminders::watch_of(cx, &r.puuid).map(|w| w.left_ms(ui::now_ms()));
     let (id, nm) = (r.puuid.clone(), r.name.clone());
     let b = Button::new(SharedString::from(format!("rem-{id}"))).small()
-        .label(match watch { Some(ms) => format!("Reminding · {}h {}m", ms / 3_600_000, ms / 60_000 % 60), None => "Remind me".into() })
+        .label(match watch { Some(ms) => format!("{}h {}m", ms / 3_600_000, ms / 60_000 % 60), None => "Remind".into() })
         .on_click(move |_, _, cx| reminders::toggle(cx, &id, &nm));
     if watch.is_some() { b.primary() } else { b.ghost() }
 }
@@ -329,7 +329,7 @@ fn playing(all: &[Row], cx: &mut App) -> Div {
                         .child(div().flex_none().text_size(px(12.)).text_color(p.muted).child(format!("#{}", r.tag))))
                     .child(h_flex().gap_1p5().items_center().min_w_0().child(ui::dot(color))
                         .child(div().text_size(px(12.)).text_color(p.muted).truncate().child(line)))
-                    .child(h_flex().gap_1().pt_1()
+                    .child(h_flex().gap_1().pt_1().overflow_hidden()
                         .when(can_join, |d| d.child(Button::new(SharedString::from(format!("join-{id}"))).small().ghost().label("Join").on_click(move |_, w, cx| {
                             let (a, pid, n) = (a1.clone(), join_party.clone(), jn.clone());
                             crate::friends::act_app(w, cx, async move { a.party_request_join(pid).await }, format!("Asked to join {n}"));

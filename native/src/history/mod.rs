@@ -125,7 +125,7 @@ impl Render for History {
             let n = g.len();
             let wins = g.iter().filter(|g| g.won).count();
             let kd = g.iter().map(Game::kills).sum::<i64>() as f64 / g.iter().map(Game::deaths).sum::<i64>().max(1) as f64;
-            let acs = g.iter().map(Game::acs).sum::<f64>() / n as f64;
+            let acs = crate::games::avg_acs(g.iter());
             (n, wins, kd, acs)
         });
         let strip = match totals {

@@ -55,7 +55,7 @@ impl Render for Stats {
         let kpis = self.games.ready().filter(|g| !g.is_empty()).map(|g| {
             let wins = g.iter().filter(|g| g.won).count();
             let kd = g.iter().map(Game::kills).sum::<i64>() as f64 / g.iter().map(Game::deaths).sum::<i64>().max(1) as f64;
-            let acs = g.iter().map(Game::acs).sum::<f64>() / g.len() as f64;
+            let acs = crate::games::avg_acs(g.iter());
             ui::kpis(vec![
                 (g.len().to_string().into(), "Matches".into()),
                 (format!("{:.0}%", wins as f64 * 100. / g.len() as f64).into(), "Win rate".into()),
@@ -90,7 +90,7 @@ fn hero(games: Option<&[Game]>, updates: Option<&Value>, cx: &mut App) -> Option
     let cells = vec![
         ui::stat_cell("Win rate", format!("{:.0}%", wins as f64 * 100. / n as f64), p.text, cx),
         ui::stat_cell("K/D", format!("{:.2}", k as f64 / d.max(1) as f64), p.text, cx),
-        ui::stat_cell("ACS", format!("{:.0}", of.iter().map(|g| g.acs()).sum::<f64>() / n as f64), p.text, cx),
+        ui::stat_cell("ACS", format!("{:.0}", crate::games::avg_acs(of.iter().copied())), p.text, cx),
     ];
     let body = h_flex().size_full().p(px(22.)).gap(px(24.)).items_center()
         .children(now.map(|(_, _, tier, rr)| v_flex().items_center().gap_1().flex_none()
@@ -166,7 +166,7 @@ fn rank_history(u: &Value, cx: &mut App) -> AnyElement {
 // ---------- per agent / per map ----------
 
 #[derive(Debug, PartialEq)]
-struct Row { key: String, n: usize, wins: usize, kills: i64, deaths: i64, acs: f64 }
+struct Row { key: String, n: usize, wins: usize, kills: i64, deaths: i64, acs: f64, acs_n: usize }
 
 /// Matches grouped by `key` (agent or map), most played first.
 fn group(games: &[Game], key: fn(&Game) -> &str) -> Vec<Row> {
@@ -174,14 +174,14 @@ fn group(games: &[Game], key: fn(&Game) -> &str) -> Vec<Row> {
     for g in games {
         let i = match rows.iter().position(|r| r.key == key(g)) {
             Some(i) => i,
-            None => { rows.push(Row { key: key(g).to_string(), n: 0, wins: 0, kills: 0, deaths: 0, acs: 0. }); rows.len() - 1 }
+            None => { rows.push(Row { key: key(g).to_string(), n: 0, wins: 0, kills: 0, deaths: 0, acs: 0., acs_n: 0 }); rows.len() - 1 }
         };
         let r = &mut rows[i];
         r.n += 1;
         r.wins += g.won as usize;
         r.kills += g.kills();
         r.deaths += g.deaths();
-        r.acs += (g.acs() - r.acs) / r.n as f64; // running mean
+        if g.has_acs() { r.acs_n += 1; r.acs += (g.acs() - r.acs) / r.acs_n as f64; } // running mean
     }
     rows.sort_by(|a, b| b.n.cmp(&a.n));
     rows
@@ -281,7 +281,7 @@ mod tests {
     fn groups_by_agent_with_means() {
         let gs = [game("jett", "a", true, 20, 10, 3000), game("sova", "a", false, 5, 15, 1000), game("jett", "b", false, 10, 10, 2000)];
         let rows = group(&gs, Game::agent);
-        assert_eq!(rows[0], Row { key: "jett".into(), n: 2, wins: 1, kills: 30, deaths: 20, acs: 250. });
+        assert_eq!(rows[0], Row { key: "jett".into(), n: 2, wins: 1, kills: 30, deaths: 20, acs: 250., acs_n: 2 });
         assert_eq!(rows[1].key, "sova");
         assert_eq!(group(&gs, Game::map_id)[0].n, 2);
     }
