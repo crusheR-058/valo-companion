@@ -69,7 +69,7 @@ impl Status {
 
 /// What a presence says beyond `decode_presence`: party state and the live score.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) struct Extra { pub party_state: String, pub score: Option<(i64, i64)> }
+pub(crate) struct Extra { pub party_state: String, pub score: Option<(i64, i64)>, pub card: String }
 
 pub(crate) fn extra(p: &Value) -> Extra {
     use base64::Engine;
@@ -78,7 +78,8 @@ pub(crate) fn extra(p: &Value) -> Extra {
         .and_then(|b| serde_json::from_slice::<Value>(&b).ok()) else { return Extra::default() };
     let pick = |k: &str| if j[k].is_null() { j["partyPresenceData"][k].clone() } else { j[k].clone() };
     let (a, e) = (pick("partyOwnerMatchScoreAllyTeam").as_i64(), pick("partyOwnerMatchScoreEnemyTeam").as_i64());
-    Extra { party_state: pick("partyState").as_str().unwrap_or("").to_string(), score: a.zip(e) }
+    let card = j["playerCardId"].as_str().or(j["playerPresenceData"]["playerCardId"].as_str()).unwrap_or("").to_string();
+    Extra { party_state: pick("partyState").as_str().unwrap_or("").to_string(), score: a.zip(e), card }
 }
 
 pub(crate) fn status(loop_state: Option<&str>, party_state: &str) -> Status {
@@ -93,7 +94,7 @@ pub(crate) fn status(loop_state: Option<&str>, party_state: &str) -> Status {
 
 /// One friend with their VALORANT presence, if any.
 #[derive(Clone)]
-pub(crate) struct Row { pub puuid: String, pub name: String, pub tag: String, pub status: Status, pub map: String, pub queue: String, pub party: String, pub score: Option<(i64, i64)> }
+pub(crate) struct Row { pub puuid: String, pub name: String, pub tag: String, pub status: Status, pub map: String, pub queue: String, pub party: String, pub score: Option<(i64, i64)>, pub card: String }
 
 pub(crate) fn rows(f: &Value) -> Vec<Row> {
     let pres: std::collections::HashMap<&str, &Value> = f["presences"].as_array().into_iter().flatten()
@@ -101,12 +102,12 @@ pub(crate) fn rows(f: &Value) -> Vec<Row> {
     let mut out: Vec<Row> = f["friends"].as_array().into_iter().flatten().filter_map(|x| {
         let puuid = x["puuid"].as_str()?.to_string();
         let mut r = Row { name: x["game_name"].as_str().unwrap_or("").to_string(), tag: x["game_tag"].as_str().unwrap_or("").to_string(),
-            status: Status::Offline, map: String::new(), queue: String::new(), party: String::new(), score: None, puuid };
+            status: Status::Offline, map: String::new(), queue: String::new(), party: String::new(), score: None, card: String::new(), puuid };
         if let Some(p) = pres.get(r.puuid.as_str()) {
             let d = decode_presence(p);
             let e = extra(p);
             r.status = status(Some(&d.loop_state), &e.party_state);
-            (r.map, r.queue, r.party, r.score) = (d.map, d.queue, d.party_id, e.score);
+            (r.map, r.queue, r.party, r.score, r.card) = (d.map, d.queue, d.party_id, e.score, e.card);
         }
         Some(r)
     }).collect();
@@ -187,14 +188,14 @@ impl Friends {
         if incoming.is_empty() { return None }
         let a = api(cx);
         Some(v_flex().gap_2()
-            .child(div().text_lg().font_weight(FontWeight::SEMIBOLD).child(format!("Friend requests ({})", incoming.len())))
+            .child(section(&format!("Friend requests · {}", incoming.len()), pal(cx).gilt, cx))
             .children(incoming.into_iter().enumerate().map(|(i, r)| {
                 let name = r["game_name"].as_str().unwrap_or("").to_string();
                 let tag = r["game_tag"].as_str().unwrap_or("").to_string();
                 let puuid = r["puuid"].as_str().unwrap_or("").to_string();
                 let (a1, a2, n1, t1) = (a.clone(), a.clone(), name.clone(), tag.clone());
-                ui::card(cx).flex_row().items_center().gap_3().py(px(10.))
-                    .child(h_flex().flex_1().child(name.clone()).child(div().text_color(pal(cx).muted).child(format!("#{tag}"))))
+                ui::card_hot(cx).flex_row().items_center().gap_3().py(px(10.))
+                    .child(h_flex().flex_1().gap_1().items_baseline().child(ui::title(name.clone(), px(22.)).text_color(pal(cx).text)).child(div().text_sm().text_color(pal(cx).muted).child(format!("#{tag}"))))
                     .child(Button::new(("accept", i)).small().primary().label("Accept").on_click(cx.listener(move |_, _, w, cx| {
                         let (a, n, t) = (a1.clone(), n1.clone(), t1.clone());
                         act(w, cx, async move { a.send_friend_request(n, t).await }, "Friend added", |this, cx| this.reload(cx));
@@ -207,18 +208,27 @@ impl Friends {
     }
 }
 
-fn status_text(r: &Row, cx: &App) -> String {
-    let map = content(cx).map(&r.map).and_then(|m| m["displayName"].as_str().map(String::from));
+/// Red tick and a display-type heading for a list section, tinted `color`.
+pub(crate) fn section(text: &str, color: Hsla, cx: &App) -> Div {
+    h_flex().gap_2().items_center()
+        .child(div().w(px(3.)).h(px(18.)).bg(color))
+        .child(ui::title(text.to_string(), px(22.)).text_color(pal(cx).text))
+}
+
+/// What a friend is doing, under their name. In a match the map is shown big, with the score.
+fn status_line(r: &Row, color: Hsla, cx: &App) -> Div {
+    let p = pal(cx);
     let q = queue_name(&r.queue);
     match r.status {
         Status::InMatch => {
-            let mut parts = vec![map.unwrap_or_else(|| "Match".into())];
-            if let Some((a, e)) = r.score { parts.push(format!("{a}–{e}")); }
-            parts.push(q);
-            parts.join(" · ")
+            let map = content(cx).map(&r.map).and_then(|m| m["displayName"].as_str().map(String::from)).unwrap_or_else(|| "Match".into());
+            h_flex().gap_2().items_baseline()
+                .child(ui::title(map, px(24.)).text_color(p.text))
+                .children(r.score.map(|(a, e)| ui::title(format!("{a} – {e}"), px(24.)).text_color(color)))
+                .child(div().text_sm().text_color(p.muted).child(q))
         }
-        Status::Queue | Status::AgentSelect => format!("{} · {q}", r.status.title()),
-        s => s.title().into(),
+        Status::Queue | Status::AgentSelect => div().text_sm().text_color(p.muted).child(q),
+        _ => div(),
     }
 }
 
@@ -231,13 +241,15 @@ fn groups(f: &Value, q: &str, cx: &mut App) -> AnyElement {
     let shown: Vec<Row> = all.into_iter().filter(|r| q.is_empty() || format!("{}#{}", r.name, r.tag).to_lowercase().contains(q)).collect();
     let order = [Status::InMatch, Status::Queue, Status::AgentSelect, Status::Menus, Status::Offline];
     let now = ui::now_ms();
-    let mut col = v_flex().gap_4().child(ui::muted(format!("{online} of {total} playing VALORANT"), cx));
+    let mut col = v_flex().gap(px(22.)).child(h_flex().gap_2().items_baseline()
+        .child(ui::title(online.to_string(), px(34.)).text_color(p.accent))
+        .child(ui::label(format!("of {total} playing VALORANT"), cx)));
     for st in order {
         let rows: Vec<&Row> = shown.iter().filter(|r| r.status == st).collect();
         if rows.is_empty() { continue }
         let color = match st { Status::InMatch => p.accent, Status::Queue | Status::AgentSelect => p.gilt, Status::Menus => p.win, Status::Offline => p.faint };
-        col = col.child(v_flex().gap_2()
-            .child(h_flex().gap_2().items_center().child(ui::dot(color)).child(ui::label(format!("{} · {}", st.title(), rows.len()), cx)))
+        col = col.child(v_flex().gap(px(6.))
+            .child(section(&format!("{} · {}", st.title(), rows.len()), color, cx))
             .children(rows.into_iter().map(|r| {
                 let watch = reminders::watch_of(cx, &r.puuid).map(|w| w.left_ms(now));
                 let (id, nm) = (r.puuid.clone(), r.name.clone());
@@ -247,11 +259,21 @@ fn groups(f: &Value, q: &str, cx: &mut App) -> AnyElement {
                 let (join_party, inv) = (r.party.clone(), (mine.clone(), r.name.clone(), r.tag.clone()));
                 let (a1, a2) = (a.clone(), a);
                 let jn = r.name.clone();
-                ui::card(cx).flex_row().items_center().gap_3().py(px(10.))
-                    .when(st == Status::Offline, |d| d.opacity(0.75))
-                    .child(ui::dot(color))
-                    .child(h_flex().w(px(220.)).overflow_hidden().child(div().font_weight(FontWeight::MEDIUM).child(r.name.clone())).child(div().text_color(p.muted).child(format!("#{}", r.tag))))
-                    .child(div().flex_1().text_sm().text_color(p.muted).child(status_text(r, cx)))
+                let art = (!r.card.is_empty() && st != Status::Offline).then(|| format!("https://media.valorant-api.com/playercards/{}/wideart.png", r.card));
+                let line = status_line(r, color, cx);
+                ui::card(cx).flex_row().items_center().gap_3().py(px(10.)).overflow_hidden()
+                    .when(st == Status::Offline, |d| d.opacity(0.7))
+                    // The friend's player card, faded in from the right.
+                    .children(art.map(|u| div().absolute().top_0().bottom_0().right_0().w(px(420.))
+                        .child(div().absolute().inset_0().opacity(0.4).child(ui::net_img_cover(&u, cx)))
+                        .child(div().absolute().inset_0().bg(linear_gradient(90., linear_color_stop(p.surface, 0.), linear_color_stop(p.surface.opacity(0.2), 1.))))))
+                    .child(div().absolute().left_0().top_0().bottom_0().w(px(3.)).bg(color))
+                    .child(v_flex().w(px(240.)).gap_0p5().overflow_hidden()
+                        .child(h_flex().gap_1().items_baseline()
+                            .child(ui::title(r.name.clone(), px(22.)).text_color(p.text).truncate())
+                            .child(div().text_sm().text_color(p.muted).child(format!("#{}", r.tag))))
+                        .child(h_flex().child(ui::pill(st.title(), color))))
+                    .child(div().flex_1().child(line))
                     .when(can_join, |d| d.child(Button::new(SharedString::from(format!("join-{id}"))).small().ghost().label("Join").on_click(move |_, w, cx| {
                         let (a, pid, n) = (a1.clone(), join_party.clone(), jn.clone());
                         crate::friends::act_app(w, cx, async move { a.party_request_join(pid).await }, format!("Asked to join {n}"));
@@ -297,9 +319,11 @@ mod tests {
     #[test]
     fn reads_score_and_party_state_in_both_layouts() {
         let old = enc(json!({ "sessionLoopState": "INGAME", "partyOwnerMatchScoreAllyTeam": 7, "partyOwnerMatchScoreEnemyTeam": 5, "partyState": "DEFAULT" }));
-        assert_eq!(extra(&old), Extra { party_state: "DEFAULT".into(), score: Some((7, 5)) });
+        assert_eq!(extra(&old), Extra { party_state: "DEFAULT".into(), score: Some((7, 5)), card: String::new() });
         let new = enc(json!({ "partyPresenceData": { "partyOwnerMatchScoreAllyTeam": 1, "partyOwnerMatchScoreEnemyTeam": 0, "partyState": "MATCHMAKING" } }));
-        assert_eq!(extra(&new), Extra { party_state: "MATCHMAKING".into(), score: Some((1, 0)) });
+        assert_eq!(extra(&new), Extra { party_state: "MATCHMAKING".into(), score: Some((1, 0)), card: String::new() });
+        let carded = enc(json!({ "playerPresenceData": { "playerCardId": "c1" } }));
+        assert_eq!(extra(&carded).card, "c1");
         assert_eq!(extra(&json!({})), Extra::default());
     }
 

@@ -100,7 +100,7 @@ impl Render for Party {
             let in_party: Vec<&str> = members.iter().filter_map(|m| m["Subject"].as_str()).collect();
             let cards = h_flex().gap_3()
                 .children(members.iter().map(|m| self.member(m, &me, owner, cx)))
-                .children((members.len()..5).map(|_| div().flex_1().h(px(260.)).rounded(px(12.)).border_1().border_color(pal(cx).line)));
+                .children((members.len()..5).map(|_| empty_slot(cx)));
             let invite = (members.len() < 5).then(|| invite_picker(p["ID"].as_str().unwrap_or("").to_string(), &in_party, cx));
             v_flex().gap_4().child(cards).children(invite).into_any_element()
             }
@@ -130,17 +130,30 @@ impl Party {
                 act(w, cx, async move { a.party_kick(id).await }, "Removed from party", |this: &mut Party, cx| this.reload(cx));
             }))
         });
-        div().flex_1().h(px(260.)).relative().rounded(px(12.)).overflow_hidden().bg(p.surface).border_1().border_color(p.line)
-            .when(!card.is_empty(), |d| d.child(div().absolute().inset_0().opacity(0.55).child(ui::net_img_cover(&art, cx))))
-            .child(div().absolute().inset_0().bg(linear_gradient(180., linear_color_stop(p.bg.opacity(0.), 0.3), linear_color_stop(p.bg.opacity(0.95), 0.85))))
+        let leader = m["IsOwner"] == true;
+        let ready = leader || m["IsReady"] == true;
+        div().flex_1().min_w_0().h(px(340.)).relative().overflow_hidden().bg(p.surface).border_1().border_color(if leader { p.line2 } else { p.line })
+            .when(!card.is_empty(), |d| d.child(div().absolute().inset_0().opacity(0.8).child(ui::net_img_cover(&art, cx))))
+            .child(div().absolute().inset_0().bg(linear_gradient(180., linear_color_stop(p.bg.opacity(0.), 0.35), linear_color_stop(p.bg.opacity(0.96), 0.8))))
+            // Ready strip along the top, like the lobby.
+            .child(div().absolute().top_0().left_0().right_0().h(px(3.)).bg(if ready { p.win } else { p.line2 }))
+            .when(leader, |d| d.child(ui::notch(p.accent, px(22.))))
             .child(v_flex().absolute().inset_0().p_3().gap_1().justify_end()
-                .child(ui::label(role, cx))
-                .child(div().text_lg().font_weight(FontWeight::SEMIBOLD).child(name))
-                .child(ui::muted(format!("{}Lv {}", if tag.is_empty() { String::new() } else { format!("#{tag} · ") }, level.map_or("?".into(), |l| l.to_string())), cx))
-                .child(ui::rank_chip(tier, None, cx))
+                .child(h_flex().child(ui::pill(role, if leader { p.accent } else if ready { p.win } else { p.muted })))
+                .child(ui::title(name, px(28.)).text_color(p.text).truncate())
+                .child(div().text_xs().text_color(p.muted).child(format!("{}LV {}", if tag.is_empty() { String::new() } else { format!("#{tag} · ") }, level.map_or("?".into(), |l| l.to_string()))))
+                .child(div().pt_1().border_t_1().border_color(p.line).child(ui::rank_chip(tier, None, cx)))
                 .children(kick))
             .into_any_element()
     }
+}
+
+/// An open slot: dashed outline with "Invite".
+fn empty_slot(cx: &App) -> Div {
+    let p = pal(cx);
+    v_flex().flex_1().min_w_0().h(px(340.)).items_center().justify_center().gap_2().border_1().border_dashed().border_color(p.line2)
+        .child(ui::title("+", px(40.)).text_color(p.faint))
+        .child(ui::label("Invite", cx).text_color(p.faint))
 }
 
 /// Online friends not already in the party, each with an Invite button.
@@ -153,9 +166,10 @@ fn invite_picker(party_id: String, in_party: &[&str], cx: &mut App) -> AnyElemen
     } else {
         h_flex().flex_wrap().gap_2().children(online.into_iter().map(|r| {
             let (a, pid, n, t) = (api(cx), party_id.clone(), r.name.clone(), r.tag.clone());
-            h_flex().gap_2().items_center().pl_3().pr_1().py_1().rounded(px(10.)).bg(p.surface2).border_1().border_color(p.line)
-                .child(ui::dot(if r.status == Status::Menus { p.win } else { p.gilt }))
-                .child(div().text_sm().child(r.name.clone()))
+            let color = if r.status == Status::Menus { p.win } else { p.gilt };
+            h_flex().gap_2().items_center().pl_2().pr_1().py_1().bg(p.surface2).border_1().border_color(p.line)
+                .child(div().w(px(3.)).h(px(20.)).bg(color))
+                .child(ui::title(r.name.clone(), px(18.)).text_color(p.text))
                 .child(Button::new(SharedString::from(format!("invite-{}", r.puuid))).small().primary().label("Invite").on_click(move |_, w, cx| {
                     let (a, pid, n, t) = (a.clone(), pid.clone(), n.clone(), t.clone());
                     let msg = format!("Invited {n}");
@@ -163,7 +177,7 @@ fn invite_picker(party_id: String, in_party: &[&str], cx: &mut App) -> AnyElemen
                 }))
         })).into_any_element()
     };
-    ui::card(cx).child(ui::label("Invite friends", cx)).child(list).into_any_element()
+    ui::card(cx).child(crate::friends::section("Invite friends", p.accent, cx)).child(list).into_any_element()
 }
 
 /// App-start hook (background polls, windows, tray…). Called once from main.

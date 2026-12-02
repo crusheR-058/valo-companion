@@ -217,22 +217,24 @@ impl Journal {
         }).flex_wrap());
 
         let body = if self.book.entries.is_empty() {
-            ui::card(cx).items_center().py(px(40.))
-                .child(div().text_lg().font_weight(FontWeight::SEMIBOLD).child("No entries yet"))
+            ui::card_hot(cx).items_center().py(px(40.))
+                .child(ui::title("No entries yet", px(34.)).text_color(p.text))
                 .child(ui::muted("Write down what happened in a match while it's fresh. Open a match in History and choose \"Add to journal\", or start a blank entry.", cx))
                 .into_any_element()
         } else {
             v_flex().gap_2().children(entries.into_iter().enumerate().map(|(i, e)| {
                 let entry = e.clone();
                 let preview: String = e.notes.lines().find(|l| !l.trim().is_empty()).unwrap_or("").chars().take(140).collect();
-                ui::card(cx).id(("entry", i)).cursor_pointer().hover(|s| s.bg(p.surface2))
+                let mc = mood_color(e.mood, cx);
+                ui::card(cx).id(("entry", i)).pl(px(20.)).cursor_pointer().hover(|s| s.bg(p.surface2))
                     .on_click(cx.listener(move |this, _, window, cx| { this.edit(entry.clone(), false, window, cx); cx.notify(); }))
+                    .child(div().absolute().left_0().top_0().bottom_0().w(px(3.)).bg(mc))
                     .child(h_flex().gap_3().items_center()
-                        .child(div().flex_1().font_weight(FontWeight::SEMIBOLD).truncate().child(e.title.clone()))
+                        .child(ui::title(e.title.clone(), px(24.)).flex_1().min_w_0().truncate().text_color(p.text))
                         .when(e.video.is_some(), |d| d.child(ui::pill("Video", p.muted)))
                         .when(e.match_id.is_some(), |d| d.child(ui::pill("Match", p.muted)))
-                        .child(ui::pill(format!("Mood {}/5", e.mood), mood_color(e.mood, cx)))
-                        .child(ui::muted(crate::history::date(e.date_ms), cx)))
+                        .child(mood_pips(e.mood, cx))
+                        .child(div().w(px(140.)).flex().justify_end().child(ui::label(crate::history::date(e.date_ms), cx))))
                     .when(!preview.is_empty(), |d| d.child(ui::muted(preview, cx)))
                     .when(!e.tags.is_empty(), |d| d.child(h_flex().gap_1().flex_wrap().children(e.tags.iter().map(|t| ui::pill(t.clone(), p.accent)))))
             })).into_any_element()
@@ -241,6 +243,12 @@ impl Journal {
             .children(filter)
             .child(body))
     }
+}
+
+/// Mood as five square pips, the first `m` lit.
+fn mood_pips(m: u8, cx: &App) -> Div {
+    let (p, c) = (pal(cx), mood_color(m, cx));
+    h_flex().gap(px(3.)).children((1..=5u8).map(|i| div().size(px(8.)).bg(if i <= m { c } else { p.line2 })))
 }
 
 fn mood_color(m: u8, cx: &App) -> Hsla {
@@ -265,18 +273,20 @@ fn editor(ed: &Editor, cx: &mut Context<Journal>) -> impl IntoElement + use<> {
     let field = |name: &'static str, cx: &App| ui::label(name, cx);
     ui::scroll("journal-edit", ui::page_col(if ed.is_new { "New entry" } else { "Edit entry" }, None, Some(actions.into_any_element()), cx)
         .children(ed.entry.match_id.clone().map(|id| {
-            ui::card(cx).flex_row().items_center().gap_3()
+            ui::card(cx).flex_row().items_center().gap_3().pl(px(20.))
+                .child(div().absolute().left_0().top_0().bottom_0().w(px(3.)).bg(p.accent))
                 .child(v_flex().flex_1().gap_1()
                     .child(ui::label("Match", cx))
-                    .child(div().child(ed.match_line.clone().unwrap_or("Loading match…".into()))))
+                    .child(ui::title(ed.match_line.clone().unwrap_or("Loading match…".into()), px(24.)).text_color(p.text)))
                 .child(Button::new("open-match").label("Open match").small().ghost()
                     .on_click(move |_, _, cx| navigate(cx, PageId::History, Some(id.clone()))))
         }))
-        .child(ui::card(cx).gap_3()
+        .child(ui::card_hot(cx).gap_3()
             .child(field("Title", cx)).child(Input::new(&ed.title))
             .child(field("Notes", cx)).child(Textarea::new(&ed.notes).h(px(220.)))
             .child(field("Tags", cx)).child(Input::new(&ed.tags))
             .child(h_flex().gap_3().items_center().child(field("Mood", cx)).child(mood)
+                .child(mood_pips(ed.entry.mood, cx))
                 .child(ui::muted("1 awful · 5 great", cx)))
             .child(field("Video", cx))
             .child(h_flex().gap_2().items_center()
