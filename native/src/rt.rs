@@ -54,7 +54,6 @@ pub enum Remote<T> {
 
 impl<T> Remote<T> {
     pub fn ready(&self) -> Option<&T> { if let Remote::Ready(t) = self { Some(t) } else { None } }
-    pub fn is_loading(&self) -> bool { matches!(self, Remote::Loading) }
     /// Keeps the previous value on screen while a refresh fails.
     pub fn set(&mut self, r: Result<T, String>) {
         match r {
