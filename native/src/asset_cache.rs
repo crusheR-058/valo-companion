@@ -17,6 +17,31 @@ fn file_for(url: &str) -> PathBuf {
     crate::paths::cache_dir().join("images").join(format!("{:016x}.{ext}", h.finish()))
 }
 
+/// A soft, blurred copy of `url` for page backgrounds (made once, kept next to the original).
+/// None until both the download and the blur are done.
+pub fn blurred(url: &str, cx: &mut App) -> Option<PathBuf> {
+    let src = image(url, cx)?;
+    let key = format!("blur:{url}");
+    if let Some(state) = cx.default_global::<Images>().0.get(&key) { return state.clone(); }
+    let out = src.with_extension("soft.jpg");
+    if out.exists() {
+        cx.global_mut::<Images>().0.insert(key, Some(out.clone()));
+        return Some(out);
+    }
+    cx.global_mut::<Images>().0.insert(key.clone(), None);
+    crate::rt::load_app(cx, async move {
+        let img = ::image::open(&src).map_err(|e| e.to_string())?;
+        // Shrinking first makes the blur cheap; the stretch back up adds to the softness.
+        let small = img.resize(1280, 1280, ::image::imageops::FilterType::Triangle).to_rgb8();
+        ::image::imageops::fast_blur(&small, 2.5).save(&out).map_err(|e| e.to_string())?;
+        Ok(out)
+    }, move |r, cx| if let Ok(f) = r {
+        cx.global_mut::<Images>().0.insert(key, Some(f));
+        cx.refresh_windows();
+    }).detach();
+    None
+}
+
 /// Local path of `url` if it is already downloaded; otherwise starts the download and returns None.
 /// Windows refresh when it lands, so callers just render a placeholder meanwhile.
 pub fn image(url: &str, cx: &mut App) -> Option<PathBuf> {

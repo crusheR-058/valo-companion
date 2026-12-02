@@ -48,15 +48,26 @@ pub fn palettes() -> [Palette; 4] {
     ]
 }
 
-/// The palette chosen in Settings (KRYPTIX red when unknown).
-pub fn pal(cx: &App) -> Palette {
+/// The palette chosen in Settings, with opaque panel colours (KRYPTIX red when unknown).
+fn solid(cx: &App) -> Palette {
     let id = crate::store::settings(cx).theme.clone();
     palettes().into_iter().find(|p| p.id == id).unwrap_or(palettes()[0])
+}
+
+/// The palette for pages: panels are translucent glass over the app backdrop.
+pub fn pal(cx: &App) -> Palette {
+    let mut p = solid(cx);
+    let (a1, a2) = if p.dark { (0.52, 0.66) } else { (0.62, 0.74) };
+    p.surface = p.surface.opacity(a1);
+    p.surface2 = p.surface2.opacity(a2);
+    p.bg2 = p.bg2.opacity(if p.dark { 0.6 } else { 0.7 });
+    p
 }
 
 /// Applies the chosen palette to gpui-component. Call at startup and when the theme setting changes.
 pub fn apply(window: Option<&mut Window>, cx: &mut App) {
     let p = pal(cx);
+    let s = solid(cx);
     Theme::change(if p.dark { ThemeMode::Dark } else { ThemeMode::Light }, window, cx);
     let t = Theme::global_mut(cx);
     t.font_family = crate::ui::HEAD.into();
@@ -82,7 +93,8 @@ pub fn apply(window: Option<&mut Window>, cx: &mut App) {
     t.secondary_foreground = p.text;
     t.muted = p.surface;
     t.muted_foreground = p.muted;
-    t.popover = p.surface2;
+    // Menus and popups float over content, so they stay solid.
+    t.popover = s.surface2;
     t.popover_foreground = p.text;
     t.colors.list = p.surface;
     t.list_hover = p.surface2;

@@ -229,7 +229,7 @@ impl Render for LivePage {
         let p = pal(cx);
         let splash = content(cx).map(&lobby.map).and_then(|m| m["splash"].as_str().map(String::from)).filter(|_| lobby.phase != Phase::Idle);
         let page = match splash {
-            Some(u) => ui::with_backdrop(ui::backdrop(&u, 0.35, cx), ui::scroll("live", col)).into_any_element(),
+            Some(u) => ui::with_backdrop(ui::backdrop(&u, 0.9, cx), ui::scroll("live", col)).into_any_element(),
             None => ui::scroll("live", col).into_any_element(),
         };
         div().relative().size_full()

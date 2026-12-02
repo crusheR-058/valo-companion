@@ -403,7 +403,7 @@ impl Render for Strategies {
                         .child(ui::rule(cx))
                         .child(step_bar))
                     .child(v_flex().flex_1().min_w(px(300.)).gap(px(16.)).child(tools).child(library)))));
-        ui::with_backdrop(ui::backdrop(&splash, 0.1, cx), page)
+        ui::with_backdrop(ui::backdrop(&splash, 0.6, cx), page)
     }
 }
 

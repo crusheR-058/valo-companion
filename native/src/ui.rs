@@ -69,15 +69,26 @@ pub fn section_head(name: impl Into<SharedString>, end: Option<SharedString>, si
 /// Thin full-width divider.
 pub fn rule(cx: &App) -> Div { div().w_full().h(px(1.)).bg(pal(cx).line).flex_none() }
 
-/// Full-bleed art behind a page: the image fades into the background from the left and bottom.
+/// Full-bleed blurred art behind a page, darkened so text stays readable. `strength` 0..1 is how much art shows.
 /// Put it as the first child of a `relative()` container; content after it sits on top.
-pub fn backdrop(url: &str, opacity: f32, cx: &mut App) -> AnyElement {
+pub fn backdrop(url: &str, strength: f32, cx: &mut App) -> AnyElement {
     let p = pal(cx);
-    div().absolute().inset_0().overflow_hidden()
-        .child(div().absolute().inset_0().opacity(opacity * 0.6).child(net_img_cover(url, cx)))
-        .child(div().absolute().inset_0().bg(linear_gradient(90., linear_color_stop(p.bg, 0.3), linear_color_stop(p.bg.opacity(0.5), 1.))))
-        .child(div().absolute().inset_0().bg(linear_gradient(180., linear_color_stop(p.bg.opacity(0.), 0.4), linear_color_stop(p.bg, 1.))))
+    let art = match asset_cache::blurred(url, cx) {
+        Some(path) => img(path).size_full().object_fit(ObjectFit::Cover).into_any_element(),
+        None => div().into_any_element(),
+    };
+    div().absolute().inset_0().overflow_hidden().bg(p.bg)
+        .child(div().absolute().inset_0().opacity(strength.clamp(0., 1.)).child(art))
+        .child(div().absolute().inset_0().bg(linear_gradient(180., linear_color_stop(p.bg.opacity(0.45), 0.), linear_color_stop(p.bg.opacity(0.85), 1.))))
         .into_any_element()
+}
+
+/// The app-wide backdrop: a VALORANT map splash (from valorant-api.com at runtime), a new map each day.
+pub fn app_backdrop(cx: &mut App) -> AnyElement {
+    let c = content(cx);
+    let maps: Vec<&str> = c.maps.list.iter().filter(|m| m["tacticalDescription"].is_string()).filter_map(|m| m["splash"].as_str()).collect();
+    let url = if maps.is_empty() { String::new() } else { maps[(now_ms() / 86_400_000) as usize % maps.len()].to_string() };
+    backdrop(&url, 0.9, cx)
 }
 
 /// Wraps a scrolling page so `art` stays fixed behind it.
@@ -90,10 +101,12 @@ pub fn scroll(id: &'static str, body: impl IntoElement) -> Stateful<Div> {
     div().id(id).size_full().overflow_y_scroll().child(body)
 }
 
-/// Raised panel.
+/// Raised glass panel: translucent fill, a little lighter at the top, with a soft light edge.
 pub fn card(cx: &App) -> Div {
     let p = pal(cx);
-    v_flex().relative().bg(p.surface).border_1().border_color(p.line).rounded(px(12.)).p(px(18.)).gap_2()
+    let edge = if p.dark { white().opacity(0.09) } else { p.line2 };
+    v_flex().relative().rounded(px(12.)).p(px(18.)).gap_2().border_1().border_color(edge)
+        .bg(linear_gradient(180., linear_color_stop(p.surface2, 0.), linear_color_stop(p.surface, 0.45)))
 }
 
 /// The panel that matters most on a page: same shape, slightly stronger edge.

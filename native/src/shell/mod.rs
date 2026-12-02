@@ -92,6 +92,8 @@ impl Render for Shell {
             .on_action(cx.listener(|t, _: &Page7, w, cx| t.go_index(6, w, cx)))
             .on_action(cx.listener(|t, _: &Page8, w, cx| t.go_index(7, w, cx)))
             .on_action(cx.listener(|t, _: &Page9, w, cx| t.go_index(8, w, cx)))
+            .relative()
+            .child(crate::ui::app_backdrop(cx))
             .child(rail::render(self.page, cx))
             .child(div().flex_1().h_full().min_w_0().overflow_hidden().child(body))
             .children(self.palette.clone().map(|pv| {
