@@ -157,7 +157,7 @@ impl Render for SettingsPage {
                         .child(div().font_family(ui::HEAD).text_size(px(20.)).text_color(t.text).child("AA"))
                         .child(div().h(px(3.)).w(px(36.)).bg(t.muted)))
                     .child(v_flex().gap_1().child(div().size(px(14.)).bg(t.accent)).child(div().size(px(14.)).bg(t.gilt)).child(div().size(px(14.)).bg(t.win)))
-                    .when(on, |d| d.child(ui::notch(p.accent, px(14.)))))
+                    )
                 .child(div().font_family(ui::LABEL).font_weight(FontWeight::SEMIBOLD).text_size(px(12.)).text_color(if on { p.text } else { p.muted }).child(t.name.to_uppercase()))
         }));
 

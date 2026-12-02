@@ -137,7 +137,6 @@ impl Party {
             .child(div().absolute().inset_0().bg(linear_gradient(180., linear_color_stop(p.bg.opacity(0.), 0.35), linear_color_stop(p.bg.opacity(0.96), 0.8))))
             // Ready strip along the top, like the lobby.
             .child(div().absolute().top_0().left_0().right_0().h(px(3.)).bg(if ready { p.win } else { p.line2 }))
-            .when(leader, |d| d.child(ui::notch(p.accent, px(22.))))
             .child(v_flex().absolute().inset_0().p_3().gap_1().justify_end()
                 .child(h_flex().child(ui::pill(role, if leader { p.accent } else if ready { p.win } else { p.muted })))
                 .child(ui::title(name, px(28.)).text_color(p.text).truncate())

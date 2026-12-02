@@ -80,7 +80,7 @@ impl Render for Shell {
             .size_full()
             .bg(p.bg)
             .text_color(p.text)
-            .font_family("Segoe UI Variable Text")
+            .font_family(crate::ui::HEAD)
             .on_action(cx.listener(|this, _: &OpenPalette, window, cx| { this.palette = Some(palette::Palette::new(window, cx)); cx.notify(); }))
             .on_action(cx.listener(|this, _: &ClosePalette, _, cx| { this.palette = None; cx.notify(); }))
             .on_action(cx.listener(|t, _: &Page1, w, cx| t.go_index(0, w, cx)))

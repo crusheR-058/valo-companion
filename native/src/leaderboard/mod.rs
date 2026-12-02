@@ -167,7 +167,6 @@ fn podium_card(pl: &Value, place: usize, cx: &mut App) -> AnyElement {
         .children(art.map(|u| div().absolute().inset_0().opacity(0.75).child(ui::net_img_cover(&u, cx))))
         .child(div().absolute().inset_0().bg(linear_gradient(180., linear_color_stop(p.bg.opacity(0.), 0.3), linear_color_stop(p.bg.opacity(0.95), 0.85))))
         .child(div().absolute().top_0().left_0().right_0().h(px(3.)).bg(color))
-        .when(place == 0, |d| d.child(ui::notch(p.accent, px(22.))))
         .child(v_flex().absolute().inset_0().p_3().gap_1().justify_between()
             .child(ui::title(format!("#{}", pl["leaderboardRank"].as_i64().unwrap_or(0)), px(56.)).text_color(color))
             .child(v_flex().gap_1()

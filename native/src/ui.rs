@@ -4,58 +4,85 @@ use gpui::{prelude::*, *};
 use gpui_component::{Sizable, button::{Button, ButtonVariants}, h_flex, v_flex};
 use std::rc::Rc;
 
-/// Condensed display face for titles and big numbers (Bebas Neue, bundled, SIL OFL; registered in main).
-pub const HEAD: &str = "Bebas Neue";
-/// Tactical sans for labels, tags and the sidebar (ships with Windows 10/11).
-pub const LABEL: &str = "Bahnschrift";
+/// App face for titles, text and numbers (Poppins, bundled, SIL OFL; registered in main).
+pub const HEAD: &str = "Poppins";
+/// Labels and tags use the same face; kept as a name so call sites read clearly.
+pub const LABEL: &str = HEAD;
+/// Small technical captions (eyebrows, summary strips). Ships with Windows.
+pub const MONO: &str = "Consolas";
 
-/// Big upper-case display text.
+/// Bold display text.
 pub fn title(text: impl Into<SharedString>, size: Pixels) -> Div {
-    div().font_family(HEAD).font_weight(FontWeight::NORMAL).text_size(size).line_height(size * 1.05).child(text.into().to_uppercase())
+    div().font_family(HEAD).font_weight(FontWeight::BOLD).text_size(size).line_height(size * 1.2).child(text.into())
 }
 
-/// Page frame: red tick, upper-case title, optional subtitle and actions on the right. Add the body with `.child(...)`,
+/// Small mono caption in the accent colour, above a page title.
+pub fn eyebrow(text: impl Into<SharedString>, cx: &App) -> Div {
+    div().font_family(MONO).font_weight(FontWeight::BOLD).text_size(px(12.)).text_color(pal(cx).accent).child(text.into().to_uppercase())
+}
+
+/// Page frame: title, optional subtitle and actions on the right. Add the body with `.child(...)`,
 /// and wrap the whole thing in `scroll(id, ...)` when it can grow taller than the window.
 pub fn page_col(title_text: impl Into<SharedString>, sub: Option<SharedString>, actions: Option<AnyElement>, cx: &App) -> Div {
+    page_head(None, title_text, sub, actions, cx)
+}
+
+/// Same as `page_col` with a small eyebrow caption above the title.
+pub fn page_head(eyebrow_text: Option<&str>, title_text: impl Into<SharedString>, sub: Option<SharedString>, right: Option<AnyElement>, cx: &App) -> Div {
     let p = pal(cx);
-    v_flex().p(px(28.)).gap(px(20.)).w_full().child(
-        h_flex().justify_between().items_end().child(
-            v_flex().gap_1()
-                .child(h_flex().gap_2().items_center()
-                    .child(div().w(px(4.)).h(px(30.)).bg(p.accent))
-                    .child(title(title_text, px(40.)).text_color(p.text)))
-                .children(sub.map(|s| div().pl(px(12.)).text_sm().text_color(p.muted).child(s))),
-        ).children(actions),
+    v_flex().px(px(32.)).pt(px(28.)).pb(px(32.)).gap(px(22.)).w_full().child(
+        h_flex().justify_between().items_center().gap_4().child(
+            v_flex().gap(px(2.))
+                .children(eyebrow_text.map(|e| eyebrow(e.to_string(), cx).mb_1()))
+                .child(title(title_text, px(38.)).text_color(p.text))
+                .children(sub.map(|s| div().text_size(px(14.)).text_color(p.muted).child(s))),
+        ).children(right),
     )
 }
 
-/// Full-bleed art behind a page: the image fades into the background from `side` ("left" keeps the left half clear).
+/// Big numbers with captions, split by thin vertical rules (page header right side, hero strips).
+pub fn kpis(items: Vec<(SharedString, SharedString)>, cx: &App) -> AnyElement {
+    let p = pal(cx);
+    h_flex().items_center().children(items.into_iter().enumerate().map(|(i, (value, caption))| {
+        v_flex().px(px(22.)).py_1().when(i > 0, |d| d.border_l_1().border_color(p.line2))
+            .child(title(value, px(28.)).text_color(p.text))
+            .child(div().text_size(px(12.)).text_color(p.muted).child(caption))
+    })).into_any_element()
+}
+
+/// Tiny upper-case caption over a bold value, for stat columns inside rows.
+pub fn stat_cell(caption: impl Into<SharedString>, value: impl Into<SharedString>, color: Hsla, cx: &App) -> Div {
+    v_flex().items_center().gap(px(2.)).min_w(px(64.))
+        .child(div().font_weight(FontWeight::SEMIBOLD).text_size(px(10.)).text_color(pal(cx).muted).child(caption.into().to_uppercase()))
+        .child(div().font_weight(FontWeight::BOLD).text_size(px(19.)).text_color(color).child(value.into()))
+}
+
+/// Section header: bold name, a thin rule to the right, and an optional count or note at the end.
+pub fn section_head(name: impl Into<SharedString>, end: Option<SharedString>, size: Pixels, cx: &App) -> Div {
+    let p = pal(cx);
+    h_flex().w_full().gap_3().items_center()
+        .child(div().font_weight(FontWeight::BOLD).text_size(size).text_color(p.text).flex_none().child(name.into()))
+        .child(div().flex_1().h(px(1.)).bg(p.line))
+        .children(end.map(|e| div().text_size(px(12.)).text_color(p.muted).flex_none().child(e)))
+}
+
+/// Thin full-width divider.
+pub fn rule(cx: &App) -> Div { div().w_full().h(px(1.)).bg(pal(cx).line).flex_none() }
+
+/// Full-bleed art behind a page: the image fades into the background from the left and bottom.
 /// Put it as the first child of a `relative()` container; content after it sits on top.
 pub fn backdrop(url: &str, opacity: f32, cx: &mut App) -> AnyElement {
     let p = pal(cx);
     div().absolute().inset_0().overflow_hidden()
-        .child(div().absolute().inset_0().opacity(opacity).child(net_img_cover(url, cx)))
-        .child(div().absolute().inset_0().bg(linear_gradient(90., linear_color_stop(p.bg, 0.25), linear_color_stop(p.bg.opacity(0.35), 1.))))
-        .child(div().absolute().inset_0().bg(linear_gradient(180., linear_color_stop(p.bg.opacity(0.), 0.55), linear_color_stop(p.bg, 1.))))
+        .child(div().absolute().inset_0().opacity(opacity * 0.6).child(net_img_cover(url, cx)))
+        .child(div().absolute().inset_0().bg(linear_gradient(90., linear_color_stop(p.bg, 0.3), linear_color_stop(p.bg.opacity(0.5), 1.))))
+        .child(div().absolute().inset_0().bg(linear_gradient(180., linear_color_stop(p.bg.opacity(0.), 0.4), linear_color_stop(p.bg, 1.))))
         .into_any_element()
 }
 
 /// Wraps a scrolling page so `art` stays fixed behind it.
 pub fn with_backdrop(art: AnyElement, page: impl IntoElement) -> Div {
     div().relative().size_full().child(art).child(div().absolute().inset_0().child(page))
-}
-
-/// Small filled triangle in a card's corner, the signature angular detail.
-pub fn notch(color: Hsla, size: Pixels) -> impl IntoElement {
-    canvas(|_, _, _| {}, move |b, _, window, _| {
-        let o = b.origin;
-        let mut pb = PathBuilder::fill();
-        pb.move_to(point(o.x + b.size.width, o.y));
-        pb.line_to(point(o.x + b.size.width, o.y + b.size.height));
-        pb.line_to(point(o.x + b.size.width - b.size.height, o.y));
-        pb.close();
-        if let Ok(path) = pb.build() { window.paint_path(path, color); }
-    }).absolute().top_0().right_0().size(size)
 }
 
 /// Wraps page content in a vertical scroll area. `id` must be unique per page.
@@ -66,31 +93,30 @@ pub fn scroll(id: &'static str, body: impl IntoElement) -> Stateful<Div> {
 /// Raised panel.
 pub fn card(cx: &App) -> Div {
     let p = pal(cx);
-    v_flex().relative().bg(p.surface.opacity(0.88)).border_1().border_color(p.line).rounded(px(2.)).p(px(16.)).gap_2()
+    v_flex().relative().bg(p.surface).border_1().border_color(p.line).rounded(px(12.)).p(px(18.)).gap_2()
 }
 
-/// Card with a red corner notch, for the panel that matters most on a page.
+/// The panel that matters most on a page: same shape, slightly stronger edge.
 pub fn card_hot(cx: &App) -> Div {
-    let p = pal(cx);
-    card(cx).border_color(p.line2).child(notch(p.accent, px(14.)))
+    card(cx).border_color(pal(cx).line2)
 }
 
 /// Small upper-case label above a value.
 pub fn label(text: impl Into<SharedString>, cx: &App) -> Div {
-    div().font_family(LABEL).text_size(px(12.)).text_color(pal(cx).muted).font_weight(FontWeight::SEMIBOLD).child(text.into().to_uppercase())
+    div().text_size(px(11.)).text_color(pal(cx).muted).font_weight(FontWeight::SEMIBOLD).child(text.into().to_uppercase())
 }
 
 pub fn muted(text: impl Into<SharedString>, cx: &App) -> Div { div().text_sm().text_color(pal(cx).muted).child(text.into()) }
 
 /// Label over a big number.
 pub fn stat(name: impl Into<SharedString>, value: impl Into<SharedString>, cx: &App) -> Div {
-    v_flex().gap_1().child(label(name, cx)).child(title(value, px(30.)).text_color(pal(cx).text))
+    v_flex().gap(px(2.)).child(label(name, cx)).child(title(value, px(26.)).text_color(pal(cx).text))
 }
 
-/// Rounded tag.
+/// Small bordered tag.
 pub fn pill(text: impl Into<SharedString>, color: Hsla) -> Div {
-    div().px_2().py(px(1.)).rounded(px(1.)).bg(color.opacity(0.12)).border_1().border_color(color.opacity(0.45)).text_color(color)
-        .font_family(LABEL).font_weight(FontWeight::SEMIBOLD).text_size(px(11.)).child(text.into().to_uppercase())
+    div().px(px(7.)).py(px(1.)).rounded(px(5.)).bg(color.opacity(0.10)).border_1().border_color(color.opacity(0.40)).text_color(color)
+        .font_family(MONO).font_weight(FontWeight::BOLD).text_size(px(11.)).child(text.into().to_uppercase())
 }
 
 pub fn dot(color: Hsla) -> Div { div().size(px(8.)).rounded_full().bg(color).flex_none() }
@@ -104,7 +130,7 @@ pub fn remote<T>(
 ) -> AnyElement {
     let p = pal(cx);
     match r {
-        Remote::Loading => div().h(px(120.)).w_full().rounded(px(2.)).bg(p.surface).border_1().border_color(p.line)
+        Remote::Loading => div().h(px(120.)).w_full().rounded(px(12.)).bg(p.surface).border_1().border_color(p.line)
             .flex().items_center().justify_center().text_color(p.faint).text_sm().child("Loading…").into_any_element(),
         Remote::Failed(e) => card(cx).border_color(p.loss.opacity(0.4))
             .child(div().font_weight(FontWeight::SEMIBOLD).text_color(p.text).child("Couldn't load this"))
@@ -134,7 +160,7 @@ pub fn net_img_cover(url: &str, cx: &mut App) -> AnyElement {
 pub fn agent_icon(agent_id: &str, size: Pixels, cx: &mut App) -> AnyElement {
     let url = content(cx).agent(agent_id).and_then(|a| a["displayIcon"].as_str().map(String::from)).unwrap_or_default();
     let p = pal(cx);
-    div().size(size).flex_none().rounded(px(2.)).bg(p.surface2).overflow_hidden().child(net_img(&url, size, size, cx)).into_any_element()
+    div().size(size).flex_none().rounded(px(6.)).bg(p.surface2).overflow_hidden().child(net_img(&url, size, size, cx)).into_any_element()
 }
 
 /// Small rank icon, tier name and optional RR.
@@ -179,7 +205,7 @@ pub fn dial(tier: i64, rr: i64, size: Pixels, cx: &mut App) -> AnyElement {
 
 /// Horizontal progress bar, 0..1.
 pub fn bar(value: f32, color: Hsla, cx: &App) -> Div {
-    div().h(px(4.)).w_full().bg(pal(cx).line).child(div().h_full().bg(color).w(relative(value.clamp(0., 1.))))
+    div().h(px(6.)).w_full().rounded_full().overflow_hidden().bg(pal(cx).line).child(div().h_full().rounded_full().bg(color).w(relative(value.clamp(0., 1.))))
 }
 
 /// "5m ago", "3h ago", "2d ago" from a unix-ms timestamp.

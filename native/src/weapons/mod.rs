@@ -127,7 +127,6 @@ impl Weapons {
             .child(div().absolute().inset_0().bg(linear_gradient(90., linear_color_stop(p.bg.opacity(0.9), 0.15), linear_color_stop(p.bg.opacity(0.), 0.7))))
             .child(div().absolute().top_0().bottom_0().right(px(24.)).w(px(600.)).flex().items_center().justify_center()
                 .child(ui::net_img(&render, px(580.), px(230.), cx)))
-            .child(ui::notch(p.accent, px(26.)))
             .child(v_flex().absolute().left_0().bottom_0().p(px(28.)).gap_1()
                 .child(ui::label(cat, cx))
                 .child(ui::title(w["displayName"].as_str().unwrap_or("").to_string(), px(84.)).text_color(p.text))

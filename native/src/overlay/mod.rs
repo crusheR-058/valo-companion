@@ -221,7 +221,6 @@ impl Render for OverlayView {
         let panel = v_flex().relative().w_full().gap_3().p(px(14.)).pl(px(17.)).rounded(px(2.))
             .bg(p.bg.opacity(opacity)).border_1().border_color(p.line2).text_color(p.text)
             .child(div().absolute().left_0().top_0().bottom_0().w(px(3.)).bg(p.accent))
-            .child(ui::notch(p.accent, px(12.)))
             .child(h_flex().items_center().justify_between()
                 .child(ui::title("KRYPTIX", px(16.)).text_color(p.accent))
                 .child(h_flex().gap_2().items_center()

@@ -174,7 +174,6 @@ pub fn hero(height: Pixels, cover: Option<&str>, agent: Option<&str>, body: impl
     d.child(div().absolute().inset_0().bg(linear_gradient(90., linear_color_stop(p.bg.opacity(0.94), 0.32), linear_color_stop(p.bg.opacity(0.), 0.72))))
         .child(div().absolute().inset_0().bg(linear_gradient(180., linear_color_stop(p.bg.opacity(0.), 0.6), linear_color_stop(p.bg.opacity(0.5), 1.))))
         .child(div().absolute().left_0().top_0().bottom_0().w(px(4.)).bg(p.accent))
-        .child(ui::notch(p.accent, px(16.)))
         .child(div().relative().size_full().child(body))
 }
 
