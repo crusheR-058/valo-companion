@@ -1,4 +1,4 @@
-//! Dashboard: who you are and your rank (dial), today's ranked session, wallet, form over the last 10 games,
+//! Dashboard: who you are and your rank, today's ranked session, wallet, form over the last 10 games,
 //! recent matches. This is the reference page: other pages follow the same shape
 //! (state struct + `Remote` fields, `reload` that fires `rt::load`, `render` built from `ui::` helpers).
 use crate::{
@@ -12,7 +12,7 @@ use crate::{
     ui,
 };
 use gpui::{prelude::*, *};
-use gpui_component::{button::Button, h_flex, v_flex};
+use gpui_component::{Icon, IconName, Sizable, button::Button, h_flex, v_flex};
 use serde_json::Value;
 
 pub fn view(_arg: Option<String>, _window: &mut Window, cx: &mut App) -> AnyView {
@@ -58,66 +58,80 @@ impl Render for Dashboard {
             _ => div().into_any_element(),
         };
         let recent = ui::remote(&self.games, |_, _| {}, cx, |g, cx| {
-            v_flex().gap_2().children(g.iter().take(5).enumerate().map(|(i, g)| games::summary_row(g, i, cx))).into_any_element()
+            v_flex().gap(px(14.)).children(g.iter().take(5).enumerate().map(|(i, g)| games::summary_row(g, i, cx))).into_any_element()
         });
         let p = pal(cx);
-        ui::scroll("dashboard", ui::page_col("Dashboard", None, Some(actions.into_any_element()), cx)
+        let sub = Some("Your rank, today's ranked session and recent form.".into());
+        ui::scroll("dashboard", ui::page_head(Some("Overview"), "Dashboard", sub, Some(actions.into_any_element()), cx)
             .child(hero)
             .child(wallet)
             .child(form)
-            .child(h_flex().justify_between().items_center()
-                .child(games::section("Recent matches", cx))
-                .child(div().id("full").font_family(ui::LABEL).font_weight(FontWeight::SEMIBOLD).text_size(px(12.)).text_color(p.accent).cursor_pointer()
-                    .hover(|s| s.text_color(p.text))
-                    .on_click(|_, _, cx| navigate(cx, PageId::History, None)).child("FULL HISTORY →")))
-            .child(recent))
+            .child(v_flex().gap(px(14.))
+                .child(h_flex().gap_4().items_center()
+                    .child(ui::section_head("Recent matches", None, px(15.), cx).flex_1())
+                    .child(h_flex().id("full").gap_1().items_center().text_size(px(13.)).text_color(p.muted).cursor_pointer()
+                        .hover(|s| s.text_color(p.text))
+                        .on_click(|_, _, cx| navigate(cx, PageId::History, None))
+                        .child("Full history").child(Icon::new(IconName::ChevronRight).xsmall())))
+                .child(recent)))
     }
 }
 
-/// Your most played agent's portrait over its colours, player card faint behind; name, rank dial and
-/// today's session in display type.
+/// Caption over a value, for strips of cells split by thin rules.
+fn cell(caption: &str, value: impl IntoElement, first: bool, cx: &App) -> Div {
+    let p = pal(cx);
+    v_flex().gap_1().px(px(18.)).py(px(10.)).justify_center().when(!first, |d| d.border_l_1().border_color(p.line))
+        .child(div().font_family(ui::MONO).font_weight(FontWeight::BOLD).text_size(px(10.)).text_color(p.muted).child(caption.to_uppercase()))
+        .child(value)
+}
+
+/// Your player card on the left, name and tag, then a strip with rank, peak and today's ranked session;
+/// your most played agent's art on the right.
 fn hero(session: Option<Session>, top: Option<String>, cx: &mut App) -> AnyElement {
     let p = pal(cx);
     let s = shared(cx);
     let Some(ov) = s.overview.ready().cloned() else { return ui::remote(&s.overview.clone(), |_, cx| refresh_overview(cx), cx, |_, _| div().into_any_element()) };
     let (tier, rr, peak) = rank_of(&ov["mmr"]);
     let card = s.loadout.ready().and_then(|l| l["Identity"]["PlayerCardID"].as_str().map(String::from));
-    let art = card.map(|c| format!("https://media.valorant-api.com/playercards/{c}/wideart.png")).unwrap_or_default();
-    let c = content(cx);
-    let big = |label: &str, value: String, color: Hsla, cx: &App| v_flex().child(ui::label(label.to_string(), cx)).child(ui::title(value, px(40.)).text_color(color));
-    let body = h_flex().size_full().pl(px(32.)).pr(px(28.)).gap(px(28.)).items_center()
-        .child(v_flex().items_center().gap_1().flex_none()
-            .child(ui::dial(tier, rr, px(150.), cx))
-            .child(ui::title(c.tier_name(tier), px(22.)).text_color(p.text))
-            .child(div().font_family(ui::LABEL).text_size(px(12.)).text_color(p.accent).child(format!("{rr} RR"))))
-        .child(v_flex().gap_1().min_w_0()
-            .child(ui::label("Signed in", cx))
-            .child(ui::title(ov["session"]["game_name"].as_str().unwrap_or("").to_string(), px(64.)).text_color(p.text))
-            .child(h_flex().gap_3().font_family(ui::LABEL).text_color(p.muted)
-                .child(format!("#{}", ov["session"]["game_tag"].as_str().unwrap_or("")))
-                .child(format!("PEAK {}", c.tier_name(peak).to_uppercase())))
-            .children(session.filter(|s| s.games > 0).map(|s| {
-                h_flex().gap(px(28.)).mt_2().items_end()
-                    .child(big("Today", format!("{} ranked", s.games), p.text, cx))
-                    .child(big("RR", format!("{}{}", if s.rr >= 0 { "+" } else { "−" }, s.rr.abs()), if s.rr >= 0 { p.win } else { p.loss }, cx))
-                    .when(!s.streak.is_empty(), |d| d.child(big("Streak", s.streak.clone(), if s.streak.starts_with('W') { p.win } else { p.loss }, cx)))
-            })));
-    games::hero(px(250.), Some(&art), top.as_deref(), body, cx).into_any_element()
+    let art = |kind: &str| card.as_ref().map(|c| format!("https://media.valorant-api.com/playercards/{c}/{kind}.png")).unwrap_or_default();
+    let (wide, tall) = (art("wideart"), art("largeart"));
+    let value = |v: String, color: Hsla| ui::title(v, px(18.)).text_color(color);
+    let mut strip = h_flex().items_stretch().rounded(px(10.)).border_1().border_color(p.line).bg(p.bg.opacity(0.7))
+        .child(cell("Current rank", ui::rank_chip(tier, Some(rr), cx), true, cx))
+        .child(cell("Peak", ui::rank_chip(peak, None, cx), false, cx));
+    if let Some(s) = session.filter(|s| s.games > 0) {
+        let streak = (!s.streak.is_empty()).then(|| cell("Streak", value(s.streak.clone(), if s.streak.starts_with('W') { p.win } else { p.loss }), false, cx));
+        strip = strip
+            .child(cell("Today", value(format!("{} ranked", s.games), p.text), false, cx))
+            .child(cell("RR", value(format!("{}{}", if s.rr >= 0 { "+" } else { "−" }, s.rr.abs()), if s.rr >= 0 { p.win } else { p.loss }), false, cx))
+            .children(streak);
+    }
+    let body = h_flex().size_full().p(px(22.)).gap(px(22.)).items_center()
+        .child(div().w(px(84.)).h_full().flex_none().rounded(px(8.)).overflow_hidden().bg(p.bg2).border_1().border_color(p.line)
+            .child(ui::net_img_cover(&tall, cx)))
+        .child(v_flex().flex_1().min_w_0().gap_2()
+            .child(div().text_size(px(13.)).text_color(p.muted).child("Signed in"))
+            .child(h_flex().items_baseline()
+                .child(ui::title(ov["session"]["game_name"].as_str().unwrap_or("").to_string(), px(40.)).text_color(p.text))
+                .child(ui::title(format!("#{}", ov["session"]["game_tag"].as_str().unwrap_or("")), px(40.)).text_color(p.accent)))
+            .child(h_flex().mt_1().child(strip)));
+    games::hero(px(220.), Some(&wide), top.as_deref(), body, cx).into_any_element()
 }
 
 fn wallet_row(w: &Value, cx: &mut App) -> impl IntoElement {
     let p = pal(cx);
     let icon = |id: &str| format!("https://media.valorant-api.com/currencies/{id}/displayicon.png");
-    h_flex().gap_3().children([(VP, "Valorant Points"), (RADIANITE, "Radianite"), (KC, "Kingdom Credits")].map(|(id, label)| {
+    let cells: Vec<_> = [(VP, "Valorant Points"), (RADIANITE, "Radianite"), (KC, "Kingdom Credits")].into_iter().enumerate().map(|(i, (id, label))| {
         let n = w["Balances"][id].as_i64().unwrap_or(0);
-        ui::card(cx).flex_1().flex_row().items_center().gap_4()
-            .child(div().size(px(44.)).flex_none().flex().items_center().justify_center().bg(p.bg2).border_1().border_color(p.line)
-                .child(ui::net_img(&icon(id), px(26.), px(26.), cx)))
-            .child(v_flex().child(ui::title(ui::thousands(n), px(32.)).text_color(p.text)).child(ui::label(label, cx)))
-    }))
+        h_flex().flex_1().items_center().gap_4().px(px(22.)).py(px(16.)).when(i > 0, |d| d.border_l_1().border_color(p.line))
+            .child(div().size(px(40.)).flex_none().flex().items_center().justify_center().rounded(px(8.)).bg(p.bg2).border_1().border_color(p.line)
+                .child(ui::net_img(&icon(id), px(22.), px(22.), cx)))
+            .child(v_flex().child(ui::title(ui::thousands(n), px(24.)).text_color(p.text)).child(div().text_size(px(12.)).text_color(p.muted).child(label)))
+    }).collect();
+    ui::card(cx).flex_row().p_0().gap_0().children(cells)
 }
 
-/// Win rate with the last results, K/D, ACS and most played agent.
+/// Win rate with the last results, K/D, ACS and most played agent, as columns of one card.
 fn performance(games: &[Game], cx: &mut App) -> AnyElement {
     let p = pal(cx);
     let n = games.len();
@@ -128,34 +142,31 @@ fn performance(games: &[Game], cx: &mut App) -> AnyElement {
     let acs = games.iter().map(Game::acs).sum::<f64>() / n as f64;
     let c = content(cx);
     let top = games::top_agent(games).and_then(|(id, k)| c.agent(&id).map(|a| (id, a.clone(), k)));
-    let big = |v: String, color: Hsla| ui::title(v, px(44.)).text_color(color);
+    let big = |v: String, color: Hsla| ui::title(v, px(32.)).text_color(color);
+    let col = |first: bool| v_flex().flex_1().min_w_0().gap_1().px(px(22.)).py(px(18.)).when(!first, |d| d.border_l_1().border_color(p.line));
+    let most = top.map(|(id, a, k)| col(false).flex_row().items_center().gap_3()
+        .child(ui::agent_icon(&id, px(52.), cx))
+        .child(v_flex().min_w_0()
+            .child(ui::label("Most played", cx))
+            .child(ui::title(a["displayName"].as_str().unwrap_or("").to_string(), px(24.)).text_color(p.text))
+            .child(ui::muted(format!("{k} of {n} games"), cx))));
 
-    v_flex().gap_3()
-        .child(games::section(format!("Last {n} matches"), cx))
-        .child(h_flex().gap_3()
-            .child(ui::card(cx).flex_1()
+    v_flex().gap(px(14.))
+        .child(ui::section_head(format!("Last {n} matches"), Some(format!("{wins}W · {}L", n - wins).into()), px(15.), cx))
+        .child(ui::card(cx).flex_row().p_0().gap_0()
+            .child(col(true)
                 .child(ui::label("Win rate", cx))
                 .child(big(format!("{:.0}%", wins as f64 * 100. / n as f64), p.text))
-                .child(h_flex().gap_1().children(games.iter().map(|g| div().w(px(10.)).h(px(18.)).bg(if g.won { p.win } else { p.loss.opacity(0.7) })))))
-            .child(ui::card(cx).flex_1()
+                .child(h_flex().gap_1().children(games.iter().map(|g| div().w(px(8.)).h(px(16.)).rounded(px(2.)).bg(if g.won { p.win } else { p.loss.opacity(0.7) })))))
+            .child(col(false)
                 .child(ui::label("K / D", cx))
                 .child(big(format!("{kd:.2}"), if kd >= 1. { p.win } else { p.loss }))
                 .child(ui::muted(format!("{kills} kills"), cx)))
-            .child(ui::card(cx).flex_1()
+            .child(col(false)
                 .child(ui::label("Avg combat score", cx))
                 .child(big(format!("{acs:.0}"), p.text))
                 .child(ui::muted("per round", cx)))
-            .children(top.map(|(id, a, k)| {
-                let tint = games::agent_tint(&id, p.accent, cx);
-                ui::card(cx).flex_1().flex_row().items_center().gap_3().overflow_hidden()
-                    .bg(linear_gradient(90., linear_color_stop(tint.opacity(0.28), 0.), linear_color_stop(p.surface.opacity(0.88), 0.7)))
-                    .border_l(px(3.)).border_color(tint)
-                    .child(ui::agent_icon(&id, px(56.), cx))
-                    .child(v_flex()
-                        .child(ui::label("Most played", cx))
-                        .child(ui::title(a["displayName"].as_str().unwrap_or("").to_string(), px(30.)).text_color(p.text))
-                        .child(ui::muted(format!("{k} of {n} games"), cx)))
-            })))
+            .children(most))
         .into_any_element()
 }
 

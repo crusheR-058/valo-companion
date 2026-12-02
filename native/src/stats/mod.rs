@@ -52,16 +52,26 @@ impl Render for Stats {
         let maps = ui::remote(&self.games, retry.clone(), cx, by(Game::map_id, false));
         let weapons = ui::remote(&self.games, retry, cx, |g, cx| weapons(g, cx));
         let hero = hero(self.games.ready().map(Vec::as_slice), self.updates.ready(), cx);
-        let h = |t: String| games::section(t, cx);
-        ui::scroll("stats", ui::page_col("Stats", Some("Your competitive rank over time, and how you play each agent, map and weapon.".into()), None, cx)
+        let kpis = self.games.ready().filter(|g| !g.is_empty()).map(|g| {
+            let wins = g.iter().filter(|g| g.won).count();
+            let kd = g.iter().map(Game::kills).sum::<i64>() as f64 / g.iter().map(Game::deaths).sum::<i64>().max(1) as f64;
+            let acs = g.iter().map(Game::acs).sum::<f64>() / g.len() as f64;
+            ui::kpis(vec![
+                (g.len().to_string().into(), "Matches".into()),
+                (format!("{:.0}%", wins as f64 * 100. / g.len() as f64).into(), "Win rate".into()),
+                (format!("{kd:.2}").into(), "K/D".into()),
+                (format!("{acs:.0}").into(), "ACS".into()),
+            ], cx)
+        });
+        let sec = |name: &str, end: Option<String>, body: AnyElement, cx: &App| v_flex().gap(px(14.))
+            .child(ui::section_head(name.to_string(), end.map(Into::into), px(15.), cx)).child(body);
+        let sub = Some("Your competitive rank over time, and how you play each agent, map and weapon.".into());
+        ui::scroll("stats", ui::page_head(Some("Your numbers"), "Stats", sub, kpis, cx)
             .children(hero)
-            .child(rank)
-            .child(h(format!("By agent · last {n} matches")))
-            .child(agents)
-            .child(h("By map".into()))
-            .child(maps)
-            .child(h("Kills by weapon".into()))
-            .child(weapons))
+            .child(sec("Rank history", None, rank, cx))
+            .child(sec("By agent", Some(format!("last {n} matches")), agents, cx))
+            .child(sec("By map", Some(format!("last {n} matches")), maps, cx))
+            .child(sec("Kills by weapon", None, weapons, cx)))
     }
 }
 
@@ -77,20 +87,21 @@ fn hero(games: Option<&[Game]>, updates: Option<&Value>, cx: &mut App) -> Option
     let wins = of.iter().filter(|g| g.won).count();
     let (k, d) = (of.iter().map(|g| g.kills()).sum::<i64>(), of.iter().map(|g| g.deaths()).sum::<i64>());
     let now = updates.map(ladder).and_then(|l| l.last().copied());
-    let big = |label: &str, v: String, cx: &App| v_flex().child(ui::label(label.to_string(), cx)).child(ui::title(v, px(40.)).text_color(p.text));
-    let body = h_flex().size_full().pl(px(32.)).pr(px(28.)).gap(px(28.)).items_center()
+    let cells = vec![
+        ui::stat_cell("Win rate", format!("{:.0}%", wins as f64 * 100. / n as f64), p.text, cx),
+        ui::stat_cell("K/D", format!("{:.2}", k as f64 / d.max(1) as f64), p.text, cx),
+        ui::stat_cell("ACS", format!("{:.0}", of.iter().map(|g| g.acs()).sum::<f64>() / n as f64), p.text, cx),
+    ];
+    let body = h_flex().size_full().p(px(22.)).gap(px(24.)).items_center()
         .children(now.map(|(_, _, tier, rr)| v_flex().items_center().gap_1().flex_none()
-            .child(ui::dial(tier, rr, px(140.), cx))
-            .child(ui::title(c.tier_name(tier), px(20.)).text_color(p.text))
-            .child(div().font_family(ui::LABEL).text_size(px(12.)).text_color(p.accent).child(format!("{rr} RR")))))
-        .child(v_flex().gap_1().min_w_0()
-            .child(ui::label(format!("Top agent · {n} of {} matches", games.len()), cx))
-            .child(ui::title(agent_name(&c, &agent), px(64.)).text_color(p.text))
-            .child(h_flex().gap(px(28.)).mt_1()
-                .child(big("Win rate", format!("{:.0}%", wins as f64 * 100. / n as f64), cx))
-                .child(big("K / D", format!("{:.2}", k as f64 / d.max(1) as f64), cx))
-                .child(big("ACS", format!("{:.0}", of.iter().map(|g| g.acs()).sum::<f64>() / n as f64), cx))));
-    Some(games::hero(px(240.), None, Some(&agent), body, cx).into_any_element())
+            .child(ui::dial(tier, rr, px(120.), cx))
+            .child(div().font_weight(FontWeight::BOLD).text_size(px(15.)).text_color(p.text).child(c.tier_name(tier)))
+            .child(div().text_size(px(12.)).text_color(p.muted).child(format!("{rr} RR")))))
+        .child(v_flex().gap_2().min_w_0()
+            .child(div().text_size(px(13.)).text_color(p.muted).child(format!("Top agent · {n} of {} matches", games.len())))
+            .child(ui::title(agent_name(&c, &agent), px(40.)).text_color(p.text))
+            .child(h_flex().mt_1().child(h_flex().py_2().rounded(px(10.)).border_1().border_color(p.line).bg(p.bg.opacity(0.7)).child(games::stat_cols(cells, cx)))));
+    Some(games::hero(px(220.), None, Some(&agent), body, cx).into_any_element())
 }
 
 // ---------- rank history ----------
@@ -180,37 +191,30 @@ fn breakdown(rows: &[Row], agent: bool, cx: &mut App) -> AnyElement {
     if rows.is_empty() { return ui::muted("No matches yet.", cx).into_any_element(); }
     let p = pal(cx);
     let c = content(cx);
-    v_flex().gap_2().children(rows.iter().map(|r| {
+    let lines: Vec<_> = rows.iter().map(|r| {
         let win = r.wins as f32 / r.n as f32;
         let kd = r.kills as f64 / r.deaths.max(1) as f64;
-        // Agents: icon and a wash of the agent's colour. Maps: the map's art as a faded strip.
-        let (thumb, name, art, tint) = if agent {
-            (ui::agent_icon(&r.key, px(44.), cx), agent_name(&c, &r.key), None, games::agent_tint(&r.key, p.line2, cx))
+        // Agents: their icon. Maps: a small crop of the map's art.
+        let (thumb, name) = if agent {
+            (ui::agent_icon(&r.key, px(40.), cx), agent_name(&c, &r.key))
         } else {
             let art = c.map(&r.key).and_then(|m| m["listViewIcon"].as_str().map(String::from)).unwrap_or_default();
-            (div().w(px(4.)).into_any_element(), map_name(&c, &r.key), Some(art), p.line2)
+            (div().w(px(96.)).h(px(40.)).flex_none().rounded(px(6.)).overflow_hidden().bg(p.bg2).child(ui::net_img_cover(&art, cx)).into_any_element(), map_name(&c, &r.key))
         };
-        h_flex().relative().overflow_hidden().h(px(64.)).items_center().gap_4().pl(px(16.)).pr_4()
-            .bg(p.surface.opacity(0.92)).border_1().border_color(p.line).rounded(px(2.))
-            .children(art.map(|a| div().absolute().top_0().bottom_0().left_0().w(relative(0.55)).opacity(0.4).child(ui::net_img_cover(&a, cx))))
-            .when(!agent, |d| d.child(div().absolute().inset_0().bg(linear_gradient(90., linear_color_stop(p.surface.opacity(0.), 0.), linear_color_stop(p.surface, 0.55)))))
-            .when(agent, |d| d.child(div().absolute().inset_0().bg(linear_gradient(90., linear_color_stop(tint.opacity(0.3), 0.), linear_color_stop(tint.opacity(0.), 0.5)))))
-            .child(div().absolute().left_0().top_0().bottom_0().w(px(3.)).bg(if agent { tint } else { p.accent }))
+        let cells = vec![
+            ui::stat_cell("Win", format!("{:.0}%", win * 100.), p.text, cx),
+            ui::stat_cell("K/D", format!("{kd:.2}"), if kd >= 1. { p.win } else { p.loss }, cx),
+            ui::stat_cell("ACS", format!("{:.0}", r.acs), p.text, cx),
+        ];
+        h_flex().py(px(12.)).items_center().gap_4()
             .child(thumb)
-            .child(v_flex().w(px(170.)).flex_none().child(ui::title(name, px(26.)).text_color(p.text))
-                .child(ui::label(format!("{} {}", r.n, if r.n == 1 { "match" } else { "matches" }), cx)))
+            .child(v_flex().w(px(170.)).flex_none()
+                .child(div().font_weight(FontWeight::BOLD).text_size(px(17.)).text_color(p.text).child(name))
+                .child(div().text_size(px(12.)).text_color(p.muted).child(format!("{} {}", r.n, if r.n == 1 { "match" } else { "matches" }))))
             .child(div().flex_1().child(ui::bar(win, p.win, cx)))
-            .child(num(format!("{:.0}%", win * 100.), "win", None, cx))
-            .child(num(format!("{kd:.2}"), "K/D", Some(if kd >= 1. { p.win } else { p.loss }), cx))
-            .child(num(format!("{:.0}", r.acs), "ACS", None, cx))
-    })).into_any_element()
-}
-
-fn num(v: String, label: &'static str, color: Option<Hsla>, cx: &App) -> Div {
-    let p = pal(cx);
-    v_flex().w(px(64.)).flex_none().items_end()
-        .child(ui::title(v, px(24.)).text_color(color.unwrap_or(p.text)))
-        .child(ui::label(label, cx))
+            .child(games::stat_cols(cells, cx))
+    }).collect();
+    ui::card(cx).py(px(6.)).child(games::ruled(lines, cx)).into_any_element()
 }
 
 // ---------- weapons ----------
@@ -235,18 +239,22 @@ fn weapons(games: &[Game], cx: &mut App) -> AnyElement {
     let p = pal(cx);
     let c = content(cx);
     let total: usize = rows.iter().map(|r| r.1).sum();
-    ui::card(cx).gap_3().children(rows.iter().take(10).map(|(id, k)| {
+    let lines: Vec<_> = rows.iter().take(10).map(|(id, k)| {
         let w = c.weapons.get(id);
         let icon = w.and_then(|w| w["killStreamIcon"].as_str().or(w["displayIcon"].as_str()).map(String::from)).unwrap_or_default();
         let name = w.and_then(|w| w["displayName"].as_str().map(String::from)).unwrap_or("Unknown weapon".into());
         let share = *k as f32 / total as f32;
-        h_flex().gap_4().items_center()
+        let cells = vec![
+            ui::stat_cell("Kills", k.to_string(), p.text, cx),
+            ui::stat_cell("Share", format!("{:.0}%", share * 100.), p.text, cx),
+        ];
+        h_flex().py(px(12.)).gap_4().items_center()
             .child(div().w(px(90.)).flex_none().child(ui::net_img(&icon, px(90.), px(28.), cx)))
-            .child(div().w(px(130.)).flex_none().child(ui::title(name, px(22.)).text_color(p.text)))
+            .child(div().w(px(150.)).flex_none().font_weight(FontWeight::BOLD).text_size(px(17.)).text_color(p.text).child(name))
             .child(div().flex_1().child(ui::bar(*k as f32 / rows[0].1 as f32, p.accent, cx)))
-            .child(num(k.to_string(), "kills", None, cx))
-            .child(num(format!("{:.0}%", share * 100.), "of kills", None, cx))
-    })).into_any_element()
+            .child(games::stat_cols(cells, cx))
+    }).collect();
+    ui::card(cx).py(px(6.)).child(games::ruled(lines, cx)).into_any_element()
 }
 
 /// App-start hook (background polls, windows, tray…). Called once from main.

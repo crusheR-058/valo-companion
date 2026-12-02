@@ -13,7 +13,7 @@ use crate::{
     ui,
 };
 use gpui::{prelude::*, *};
-use gpui_component::{Sizable, button::Button, h_flex, v_flex};
+use gpui_component::{Sizable, button::{Button, ButtonVariants}, h_flex, v_flex};
 
 const QUEUES: [(&str, Option<&str>); 5] = [
     ("All", None), ("Competitive", Some("competitive")), ("Unrated", Some("unrated")), ("Swiftplay", Some("swiftplay")), ("Deathmatch", Some("deathmatch")),
@@ -113,17 +113,34 @@ impl Render for History {
             let on_tab = Self::on_open(cx, |o, i| o.tab = i);
             let on_round = Self::on_open(cx, |o, i| o.round = i);
             let body = ui::remote(&o.game, |_, _| {}, cx, move |g, cx| detail::render(g, tab, round, on_tab, on_round, cx));
-            return ui::scroll("history-detail", ui::page_col("Match", None, Some(back.into_any_element()), cx).child(body)).into_any_element();
+            return ui::scroll("history-detail", ui::page_head(Some("Match log"), "Match breakdown", None, Some(back.into_any_element()), cx).child(body)).into_any_element();
         }
 
         let this = cx.entity().downgrade();
         let filter = ui::segmented("queue", &QUEUES.map(|q| q.0), self.queue, move |i, _, cx| {
             this.update(cx, |v, cx| { if v.queue != i { v.queue = i; v.reload(cx); } cx.notify(); }).ok();
         });
+        let refresh = Button::new("refresh").label("Refresh").small().ghost().on_click(cx.listener(|this, _, _, cx| { this.reload(cx); cx.notify(); }));
+        let totals = self.games.ready().filter(|g| !g.is_empty()).map(|g| {
+            let n = g.len();
+            let wins = g.iter().filter(|g| g.won).count();
+            let kd = g.iter().map(Game::kills).sum::<i64>() as f64 / g.iter().map(Game::deaths).sum::<i64>().max(1) as f64;
+            let acs = g.iter().map(Game::acs).sum::<f64>() / n as f64;
+            (n, wins, kd, acs)
+        });
+        let strip = match totals {
+            Some((n, w, kd, acs)) => vec![format!("{n} MATCHES"), format!("{w}W · {}L", n - w), format!("K/D {kd:.2}"), format!("ACS {acs:.0}")],
+            None => vec!["NO MATCHES LOADED".to_string()],
+        };
+        let toolbar = ui::card(cx).gap_3()
+            .child(h_flex().gap_3().items_center().child(div().flex_1().child(filter)).child(refresh))
+            .child(ui::rule(cx))
+            .child(games::summary_strip(strip, cx));
+        let kpis = totals.map(|(n, w, _, _)| ui::kpis(vec![(n.to_string().into(), "Matches in view".into()), (format!("{:.0}%", w as f64 * 100. / n as f64).into(), "Win rate".into())], cx));
         let entity = cx.entity().downgrade();
         let list = ui::remote(&self.games, |_, _| {}, cx, move |g, cx| {
             if g.is_empty() { return ui::muted("No matches in this mode yet.", cx).into_any_element(); }
-            v_flex().gap_2().children(g.iter().enumerate().map(|(i, g)| {
+            v_flex().gap(px(14.)).children(g.iter().enumerate().map(|(i, g)| {
                 let (e, game) = (entity.clone(), g.clone());
                 row(g, i, cx).on_click(move |_, _, cx| { e.update(cx, |v, cx| { v.open_game(game.clone()); cx.notify(); }).ok(); })
             })).into_any_element()
@@ -132,7 +149,9 @@ impl Render for History {
             h_flex().justify_center().child(Button::new("more").label(if self.loading_more { "Loading…" } else { "Load more" }).small()
                 .on_click(cx.listener(|this, _, _, cx| { this.load_more(cx); cx.notify(); })))
         });
-        ui::scroll("history", ui::page_col("Match history", Some("Open a match for the scoreboard, rounds, fights, timeline and economy.".into()), Some(filter.into_any_element()), cx)
+        let sub = Some("Open a match for the scoreboard, rounds, fights, timeline and economy.".into());
+        ui::scroll("history", ui::page_head(Some("Match log"), "Match history", sub, kpis, cx)
+            .child(toolbar)
             .child(list)
             .children(more)
             .children(self.more_err.clone().map(|e| ui::muted(format!("Couldn't load more: {e}"), cx))))

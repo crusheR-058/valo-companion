@@ -1,7 +1,7 @@
 //! Your recent matches with your own player row, shared by Dashboard, History and Stats.
 use crate::{api::Api, content::content, theme::pal, ui};
 use gpui::{prelude::*, *};
-use gpui_component::{h_flex, v_flex};
+use gpui_component::{Icon, IconName, Sizable, h_flex, v_flex};
 use serde_json::Value;
 
 #[derive(Clone)]
@@ -80,7 +80,7 @@ pub fn local_midnight_ms() -> i64 {
     Local.from_local_datetime(&today).earliest().map(|d| d.timestamp_millis()).unwrap_or(0)
 }
 
-/// Compact one-line match summary (agent, result, map, K/D/A, score, when). Clicking opens History on that match.
+/// `match_row` without ACS. Clicking opens History on that match.
 pub fn summary_row(g: &Game, i: usize, cx: &mut App) -> AnyElement {
     let id = g.id().to_string();
     match_row(g, i, false, cx)
@@ -88,33 +88,65 @@ pub fn summary_row(g: &Game, i: usize, cx: &mut App) -> AnyElement {
         .into_any_element()
 }
 
-/// Match line shared by Dashboard, History and Players: result bar, the map's art as a faded strip, agent,
-/// result word, rank, K/D/A (and ACS when `acs`), score and age. The caller adds `on_click`.
+/// Match card shared by Dashboard, History and Players: 3px result edge, the map's art faded behind the left
+/// half, result pill, mode and date, map name, agent · length · rank, then Score / KDA (/ ACS when `acs`)
+/// columns and a thin footer. The caller adds `on_click`.
 pub fn match_row(g: &Game, i: usize, acs: bool, cx: &mut App) -> Stateful<Div> {
     let p = pal(cx);
     let c = content(cx);
     let map = c.map(g.map_id());
     let name = map.and_then(|m| m["displayName"].as_str()).unwrap_or("Unknown map").to_string();
     let strip = map.and_then(|m| m["listViewIcon"].as_str()).unwrap_or_default().to_string();
+    let agent = c.agent(g.agent()).and_then(|a| a["displayName"].as_str()).unwrap_or("Unknown agent").to_string();
+    let mins = g.m["matchInfo"]["gameLengthMillis"].as_i64().unwrap_or(0) / 60000;
     let res = if g.won { p.win } else { p.loss };
-    let num = |v: String, l: &'static str, w: f32, size: f32, cx: &App| v_flex().w(px(w)).flex_none().items_end()
-        .child(ui::title(v, px(size)).text_color(p.text)).child(ui::label(l, cx));
-    h_flex().id(("match", i)).relative().overflow_hidden().h(px(64.)).gap_4().items_center().pl(px(16.)).pr_4()
-        .bg(p.surface.opacity(0.92)).border_1().border_color(p.line).rounded(px(2.))
-        .cursor_pointer().hover(|s| s.bg(p.surface2).border_color(p.line2))
-        .child(div().absolute().top_0().bottom_0().right_0().w(relative(0.6)).opacity(0.3).child(ui::net_img_cover(&strip, cx)))
-        .child(div().absolute().inset_0().bg(linear_gradient(90., linear_color_stop(p.surface, 0.4), linear_color_stop(p.surface.opacity(0.), 1.))))
-        .child(div().absolute().inset_0().bg(linear_gradient(90., linear_color_stop(res.opacity(0.18), 0.), linear_color_stop(res.opacity(0.), 0.35))))
-        .child(div().absolute().left_0().top_0().bottom_0().w(px(4.)).bg(res))
-        .child(ui::agent_icon(g.agent(), px(44.), cx))
-        .child(v_flex().flex_1().min_w_0().gap(px(2.))
-            .child(ui::title(if g.won { "Victory" } else { "Defeat" }, px(24.)).text_color(res))
-            .child(ui::label(format!("{name} · {}", crate::history::analysis::queue_label(g.queue())), cx)))
-        .child(div().w(px(150.)).flex_none().child(ui::rank_chip(g.p["competitiveTier"].as_i64().unwrap_or(0), None, cx)))
-        .child(num(format!("{} / {} / {}", g.kills(), g.deaths(), g.assists()), "K / D / A", 110., 22., cx))
-        .when(acs, |d| d.child(num(format!("{:.0}", g.acs()), "ACS", 56., 22., cx)))
-        .child(div().w(px(80.)).flex_none().flex().justify_end().child(ui::title(g.score(), px(30.)).text_color(p.text)))
-        .child(div().w(px(64.)).flex_none().text_right().text_sm().text_color(p.muted).child(ui::ago(g.started_ms())))
+    let mut cells = vec![
+        ui::stat_cell("Score", g.score().replace(" – ", "-"), p.text, cx),
+        ui::stat_cell("KDA", format!("{}/{}/{}", g.kills(), g.deaths(), g.assists()), p.text, cx),
+    ];
+    if acs { cells.push(ui::stat_cell("ACS", format!("{:.0}", g.acs()), p.text, cx)); }
+    v_flex().id(("match", i)).relative().overflow_hidden().flex_none().rounded(px(12.)).bg(p.surface).border_1().border_color(p.line)
+        .cursor_pointer().hover(|s| s.border_color(p.line2))
+        .child(h_flex().relative().h(px(96.)).px(px(18.)).gap_4().items_center()
+            .child(div().absolute().top_0().bottom_0().left_0().w(relative(0.55)).opacity(0.35).child(ui::net_img_cover(&strip, cx)))
+            .child(div().absolute().inset_0().bg(linear_gradient(90., linear_color_stop(p.surface.opacity(0.), 0.), linear_color_stop(p.surface, 0.55))))
+            .child(div().absolute().left_0().top_0().bottom_0().w(px(3.)).bg(res))
+            .child(v_flex().relative().flex_1().min_w_0().gap_1p5()
+                .child(h_flex().gap_2().items_center()
+                    .child(ui::pill(if g.won { "Victory" } else { "Defeat" }, res))
+                    .child(div().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).text_color(p.text).child(crate::history::analysis::queue_label(g.queue())))
+                    .child(div().text_size(px(13.)).text_color(p.muted).child(crate::history::date(g.started_ms()))))
+                .child(h_flex().gap_3().items_center()
+                    .child(ui::agent_icon(g.agent(), px(36.), cx))
+                    .child(v_flex().min_w_0()
+                        .child(ui::title(name, px(20.)).text_color(p.text))
+                        .child(h_flex().gap_2().items_center().text_size(px(13.)).text_color(p.muted)
+                            .child(if mins > 0 { format!("{agent} · {mins}m") } else { agent })
+                            .child(ui::rank_chip(g.p["competitiveTier"].as_i64().unwrap_or(0), None, cx))))))
+            .child(stat_cols(cells, cx).relative()))
+        .child(h_flex().h(px(32.)).border_t_1().border_color(p.line).justify_center().gap_1().text_size(px(12.)).text_color(p.muted)
+            .child("Open breakdown")
+            .child(Icon::new(IconName::ChevronRight).xsmall().text_color(p.muted)))
+}
+
+/// `ui::stat_cell`s in a row, split by thin vertical rules.
+pub fn stat_cols(cells: Vec<Div>, cx: &App) -> Div {
+    let line = pal(cx).line;
+    h_flex().items_center().flex_none().children(cells.into_iter().enumerate().map(|(i, c)| {
+        h_flex().items_center().when(i > 0, |d| d.child(div().w(px(1.)).h(px(34.)).bg(line))).child(c.px(px(12.)))
+    }))
+}
+
+/// Rows stacked inside a card, split by thin rules (no boxes).
+pub fn ruled<E: IntoElement>(rows: impl IntoIterator<Item = E>, cx: &App) -> Div {
+    let line = pal(cx).line;
+    v_flex().w_full().children(rows.into_iter().enumerate().map(move |(i, r)| div().w_full().when(i > 0, |d| d.border_t_1().border_color(line)).child(r)))
+}
+
+/// Small mono caption strip under a toolbar ("13 MATCHES  6W · 4L  K/D 1.11").
+pub fn summary_strip(parts: Vec<String>, cx: &App) -> Div {
+    let p = pal(cx);
+    h_flex().gap_4().font_family(ui::MONO).text_size(px(12.)).text_color(p.muted).children(parts)
 }
 
 // ---------- art shared by the match pages ----------
@@ -130,9 +162,6 @@ pub fn agent_art(id: &str, cx: &App) -> AgentArt {
         .filter_map(|v| v.as_str().and_then(hex_rgba)).collect();
     AgentArt { portrait: s("fullPortrait"), background: s("background"), colors }
 }
-
-/// The agent's first gradient colour (vivid), or `fallback`.
-pub fn agent_tint(id: &str, fallback: Hsla, cx: &App) -> Hsla { agent_art(id, cx).colors.first().copied().unwrap_or(fallback) }
 
 /// "ff4655ff" (RRGGBBAA, as valorant-api sends it) → colour.
 fn hex_rgba(s: &str) -> Option<Hsla> {
@@ -157,7 +186,7 @@ pub fn hero(height: Pixels, cover: Option<&str>, agent: Option<&str>, body: impl
     let p = pal(cx);
     let art = agent.filter(|a| !a.is_empty()).map(|a| agent_art(a, cx));
     let tint = art.as_ref().and_then(|a| a.colors.first().copied()).unwrap_or(p.accent);
-    let mut d = div().relative().h(height).w_full().flex_none().overflow_hidden().bg(p.surface.opacity(0.9)).border_1().border_color(p.line2).rounded(px(2.));
+    let mut d = div().relative().h(height).w_full().flex_none().overflow_hidden().bg(p.surface).border_1().border_color(p.line).rounded(px(12.));
     if let Some(u) = cover.filter(|u| !u.is_empty()) {
         d = d.child(div().absolute().inset_0().opacity(0.4).child(ui::net_img_cover(u, cx)));
     }
@@ -173,14 +202,7 @@ pub fn hero(height: Pixels, cover: Option<&str>, agent: Option<&str>, body: impl
     }
     d.child(div().absolute().inset_0().bg(linear_gradient(90., linear_color_stop(p.bg.opacity(0.94), 0.32), linear_color_stop(p.bg.opacity(0.), 0.72))))
         .child(div().absolute().inset_0().bg(linear_gradient(180., linear_color_stop(p.bg.opacity(0.), 0.6), linear_color_stop(p.bg.opacity(0.5), 1.))))
-        .child(div().absolute().left_0().top_0().bottom_0().w(px(4.)).bg(p.accent))
         .child(div().relative().size_full().child(body))
-}
-
-/// Section header: short red bar and a display title.
-pub fn section(text: impl Into<SharedString>, cx: &App) -> Div {
-    let p = pal(cx);
-    h_flex().gap_2().items_center().child(div().w(px(3.)).h(px(18.)).bg(p.accent)).child(ui::title(text, px(24.)).text_color(p.text))
 }
 
 #[cfg(test)]
