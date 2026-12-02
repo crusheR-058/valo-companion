@@ -17,6 +17,11 @@ cargo run                  # development build
 cargo build --release      # native/target/release/kryptix.exe (slow the first time: LTO)
 cargo test
 ```
+**Installer:** after the release build, run NSIS 3 (`makensis native\installer\kryptix.nsi`; Tauri ships one in
+`%LOCALAPPDATA%\tauri\NSIS`). It writes `native\target\release\KRYPTIX-Setup-<version>.exe`: a per-user install (no
+admin) into `%LOCALAPPDATA%\Programs\KRYPTIX` with Start menu and desktop shortcuts and an uninstaller that keeps your
+settings. Pass `/DVERSION=x.y.z` to change the version.
+
 `native/rust-toolchain.toml` pins Rust 1.100.1 (gpui-component needs it); rustup installs it on first build.
 
 Keys: **Ctrl+K** search pages, **Ctrl+1…9** jump to a page, overlay hotkey (default **Alt+F**, change it in Settings
