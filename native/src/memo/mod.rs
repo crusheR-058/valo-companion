@@ -97,15 +97,17 @@ impl Render for Memos {
                 .child(div().flex_1().child(Input::new(&self.new_id).small()))
                 .child(Button::new("add").label("New memo").small().primary().disabled(!can_add).on_click(cx.listener(|this, _, window, cx| this.add(window, cx)))))
             .child(Input::new(&self.search).small())
+            .child(div().pt_2().pb_1().child(ui::label(format!("Players · {total}"), cx)))
             .when(previews.is_empty(), |d| d.child(div().py_4().child(ui::muted(if total == 0 { "No memos yet." } else { "No memo matches." }, cx))))
             .children(previews.into_iter().enumerate().map(|(i, (id, preview))| {
                 let on = self.open.as_ref() == Some(&id);
                 let pick = id.clone();
-                v_flex().id(("memo", i)).px_2().py_1p5().rounded(px(8.)).cursor_pointer()
-                    .when(on, |d| d.bg(p.accent.opacity(0.14)))
-                    .hover(|d| d.bg(p.surface2))
+                v_flex().id(("memo", i)).px_2().py_1p5().cursor_pointer().border_l(px(3.))
+                    .when(on, |d| d.border_color(p.accent)
+                        .bg(linear_gradient(90., linear_color_stop(p.accent.opacity(0.22), 0.), linear_color_stop(p.accent.opacity(0.), 1.))))
+                    .when(!on, |d| d.border_color(gpui::transparent_black()).hover(|d| d.bg(p.surface2)))
                     .on_click(cx.listener(move |this, _, window, cx| this.open(pick.clone(), window, cx)))
-                    .child(div().text_sm().font_weight(FontWeight::MEDIUM).child(id))
+                    .child(ui::title(id, px(20.)).text_color(if on { p.text } else { p.muted }))
                     .child(div().text_xs().text_color(p.muted).truncate().child(if preview.is_empty() { "Empty".to_string() } else { preview }))
             }));
 
@@ -113,9 +115,11 @@ impl Render for Memos {
             None => ui::card(cx).flex_1().child(ui::muted("Pick a memo or add one with the player's Name#TAG.", cx)),
             Some(id) => {
                 let (del, prof) = (id.clone(), id.clone());
-                ui::card(cx).flex_1()
-                    .child(h_flex().justify_between().items_center()
-                        .child(div().text_lg().font_weight(FontWeight::SEMIBOLD).child(id))
+                ui::card_hot(cx).flex_1()
+                    .child(h_flex().justify_between().items_center().pb_2().border_b_1().border_color(p.line)
+                        .child(h_flex().gap_2().items_center()
+                            .child(div().w(px(3.)).h(px(24.)).bg(p.accent))
+                            .child(ui::title(id, px(30.)).text_color(p.text)))
                         .child(h_flex().gap_2()
                             .child(Button::new("profile").label("Open profile").small().ghost()
                                 .on_click(move |_, _, cx| navigate(cx, PageId::Players, Some(prof.clone()))))

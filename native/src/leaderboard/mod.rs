@@ -116,23 +116,68 @@ impl Leaderboard {
         if players.is_empty() {
             return ui::card(cx).child(ui::muted(if self.query.is_empty() { "No ranked players on this leaderboard yet." } else { "No one by that name on this leaderboard." }, cx)).into_any_element();
         }
-        v_flex().gap_1().children(players.iter().enumerate().map(|(i, pl)| {
-            let anon = pl["IsAnonymized"] == true || pl["gameName"].as_str().unwrap_or("").is_empty();
-            let id = format!("{}#{}", pl["gameName"].as_str().unwrap_or(""), pl["tagLine"].as_str().unwrap_or(""));
+        // Top three as podium cards on the first unfiltered page; everyone else in the table.
+        let podium = self.page == 0 && self.query.is_empty() && players.len() >= 3;
+        let (top, rest) = players.split_at(if podium { 3 } else { 0 });
+        let header = h_flex().gap_3().px_3().py_1()
+            .child(div().w(px(72.)).child(ui::label("Rank", cx)))
+            .child(div().w(px(32.)))
+            .child(div().flex_1().child(ui::label("Player", cx)))
+            .child(div().w(px(170.)).child(ui::label("Tier", cx)))
+            .child(div().w(px(80.)).flex().justify_end().child(ui::label("Rating", cx)))
+            .child(div().w(px(80.)).flex().justify_end().child(ui::label("Wins", cx)));
+        let table = v_flex().children(rest.iter().enumerate().map(|(i, pl)| {
+            let (anon, id) = who(pl);
             let card = pl["PlayerCardID"].as_str().filter(|_| !anon).map(|c| format!("https://media.valorant-api.com/playercards/{c}/smallart.png")).unwrap_or_default();
-            h_flex().id(("lb", i)).gap_3().items_center().px_3().py_1p5().rounded(px(10.)).bg(p.surface).border_1().border_color(p.line)
-                .when(!anon, |d| d.cursor_pointer().hover(|s| s.bg(p.surface2)).on_click({
+            h_flex().id(("lb", i)).gap_3().items_center().px_3().py_1p5().border_l(px(2.)).border_color(gpui::transparent_black())
+                .bg(if i % 2 == 0 { p.surface.opacity(0.9) } else { p.bg2.opacity(0.6) })
+                .when(!anon, |d| d.cursor_pointer().hover(|s| s.bg(p.surface2).border_color(p.accent)).on_click({
                     let id = id.clone();
                     move |_, _, cx| navigate(cx, PageId::Players, Some(id.clone()))
                 }))
-                .child(div().w(px(64.)).font_weight(FontWeight::SEMIBOLD).text_color(p.accent).child(format!("#{}", pl["leaderboardRank"].as_i64().unwrap_or(0))))
-                .child(div().size(px(32.)).flex_none().rounded(px(6.)).overflow_hidden().bg(p.surface2).child(ui::net_img(&card, px(32.), px(32.), cx)))
-                .child(div().flex_1().min_w_0().truncate().when(anon, |d| d.text_color(p.muted)).child(if anon { "Secret agent".to_string() } else { id }))
+                .child(ui::title(format!("#{}", pl["leaderboardRank"].as_i64().unwrap_or(0)), px(24.)).w(px(72.)).text_color(p.accent))
+                .child(div().size(px(32.)).flex_none().overflow_hidden().bg(p.surface2).child(ui::net_img(&card, px(32.), px(32.), cx)))
+                .child(div().flex_1().min_w_0().truncate().font_weight(FontWeight::MEDIUM).when(anon, |d| d.text_color(p.muted)).child(if anon { "Secret agent".to_string() } else { id }))
                 .child(div().w(px(170.)).child(ui::rank_chip(pl["competitiveTier"].as_i64().unwrap_or(0), None, cx)))
-                .child(div().w(px(80.)).text_right().font_weight(FontWeight::SEMIBOLD).child(format!("{} RR", pl["rankedRating"].as_i64().unwrap_or(0))))
+                .child(ui::title(format!("{} RR", pl["rankedRating"].as_i64().unwrap_or(0)), px(22.)).w(px(80.)).text_right().text_color(p.text))
                 .child(div().w(px(80.)).text_right().text_sm().text_color(p.muted).child(format!("{} wins", pl["numberOfWins"].as_i64().unwrap_or(0))))
-        })).into_any_element()
+        }));
+        v_flex().gap_4()
+            .when(podium, |d| d.child(h_flex().gap_3().items_end().children([1usize, 0, 2].map(|k| podium_card(&top[k], k, cx)))))
+            .when(!rest.is_empty(), |d| d.child(v_flex().border_1().border_color(p.line).child(header).child(table)))
+            .into_any_element()
     }
+}
+
+/// Whether a player chose to be anonymous, and their "Name#TAG".
+fn who(pl: &Value) -> (bool, String) {
+    let anon = pl["IsAnonymized"] == true || pl["gameName"].as_str().unwrap_or("").is_empty();
+    (anon, format!("{}#{}", pl["gameName"].as_str().unwrap_or(""), pl["tagLine"].as_str().unwrap_or("")))
+}
+
+/// A podium card for rank 1–3 (`place` 0–2): player card art, big rank number, name and rating. First place stands tallest.
+fn podium_card(pl: &Value, place: usize, cx: &mut App) -> AnyElement {
+    let p = pal(cx);
+    let (anon, id) = who(pl);
+    let art = pl["PlayerCardID"].as_str().filter(|_| !anon).map(|c| format!("https://media.valorant-api.com/playercards/{c}/largeart.png"));
+    let color = [p.gilt, p.text, p.accent][place];
+    let (name, tag) = id.rsplit_once('#').map(|(n, t)| (n.to_string(), t.to_string())).unwrap_or_default();
+    div().id(("podium", place)).flex_1().min_w_0().h(px([300., 260., 240.][place])).relative().overflow_hidden().bg(p.surface).border_1().border_color(p.line2)
+        .when(!anon, |d| d.cursor_pointer().hover(|s| s.border_color(p.accent)).on_click(move |_, _, cx| navigate(cx, PageId::Players, Some(id.clone()))))
+        .children(art.map(|u| div().absolute().inset_0().opacity(0.75).child(ui::net_img_cover(&u, cx))))
+        .child(div().absolute().inset_0().bg(linear_gradient(180., linear_color_stop(p.bg.opacity(0.), 0.3), linear_color_stop(p.bg.opacity(0.95), 0.85))))
+        .child(div().absolute().top_0().left_0().right_0().h(px(3.)).bg(color))
+        .when(place == 0, |d| d.child(ui::notch(p.accent, px(22.))))
+        .child(v_flex().absolute().inset_0().p_3().gap_1().justify_between()
+            .child(ui::title(format!("#{}", pl["leaderboardRank"].as_i64().unwrap_or(0)), px(56.)).text_color(color))
+            .child(v_flex().gap_1()
+                .child(ui::title(if anon { "Secret agent".to_string() } else { name }, px(28.)).truncate().text_color(if anon { p.muted } else { p.text }))
+                .when(!anon && !tag.is_empty(), |d| d.child(div().text_xs().text_color(p.muted).child(format!("#{tag}"))))
+                .child(h_flex().justify_between().items_center().pt_1().border_t_1().border_color(p.line)
+                    .child(ui::rank_chip(pl["competitiveTier"].as_i64().unwrap_or(0), None, cx))
+                    .child(ui::title(format!("{} RR", pl["rankedRating"].as_i64().unwrap_or(0)), px(24.)).text_color(p.text)))
+                .child(ui::label(format!("{} wins", pl["numberOfWins"].as_i64().unwrap_or(0)), cx))))
+        .into_any_element()
 }
 
 impl Render for Leaderboard {

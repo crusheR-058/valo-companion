@@ -160,12 +160,14 @@ impl Render for Chat {
                 let cid = c["cid"].as_str().unwrap_or("").to_string();
                 let unread = c["unread_count"].as_i64().unwrap_or(0);
                 let active = sel.as_deref() == Some(cid.as_str());
-                h_flex().id(("conv", i)).gap_2().px_3().py_2().rounded(px(8.)).cursor_pointer().text_sm()
-                    .when(active, |d| d.bg(p.surface2))
-                    .hover(|s| s.bg(p.surface2))
+                h_flex().id(("conv", i)).gap_2().px_3().py_2().cursor_pointer().border_l(px(3.))
+                    .font_family(ui::LABEL).font_weight(FontWeight::SEMIBOLD).text_size(px(13.))
+                    .when(active, |d| d.border_color(p.accent).text_color(p.text)
+                        .bg(linear_gradient(90., linear_color_stop(p.accent.opacity(0.22), 0.), linear_color_stop(p.accent.opacity(0.), 1.))))
+                    .when(!active, |d| d.border_color(gpui::transparent_black()).text_color(p.muted).hover(|s| s.bg(p.surface).text_color(p.text)))
                     .on_click(cx.listener(move |this, _, _, cx| this.open(cid.clone(), cx)))
-                    .child(div().flex_1().overflow_hidden().child(conversation_name(c, &friends)))
-                    .when(unread > 0, |d| d.child(div().px_2().rounded_full().bg(p.accent).text_color(p.accent_ink).text_xs().child(unread.to_string())))
+                    .child(div().flex_1().overflow_hidden().truncate().child(conversation_name(c, &friends).to_uppercase()))
+                    .when(unread > 0, |d| d.child(div().px_1p5().bg(p.accent).text_color(p.accent_ink).text_xs().child(unread.to_string())))
             })).into_any_element(),
         };
 
@@ -186,9 +188,14 @@ impl Render for Chat {
                         // Messages from the same person within 5 minutes form one group.
                         let first = prev.is_none_or(|q| q["puuid"] != m["puuid"] || time_of(m) - time_of(q) > 300_000);
                         let mine = m["puuid"] == me.as_str();
-                        v_flex().when(first, |d| d.mt_2().child(h_flex().gap_2().items_baseline()
-                                .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).text_color(if mine { p.accent } else { p.text })
-                                    .child(sender(m, &me, &cid, &friends, live.as_ref(), agent_name)))
+                        // Square bubble; yours carry a red left bar. Consecutive lines of a group share one look.
+                        v_flex().max_w(relative(0.8)).px_3().py_1().border_l(px(3.))
+                            .when(mine, |d| d.self_end().border_color(p.accent)
+                                .bg(linear_gradient(90., linear_color_stop(p.accent.opacity(0.16), 0.), linear_color_stop(p.surface2, 1.))))
+                            .when(!mine, |d| d.self_start().border_color(p.line2).bg(p.surface2))
+                            .when(first, |d| d.mt_2().pt_1p5().child(h_flex().gap_2().items_baseline()
+                                .child(div().font_family(ui::LABEL).text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(if mine { p.accent } else { p.gilt })
+                                    .child(sender(m, &me, &cid, &friends, live.as_ref(), agent_name).to_uppercase()))
                                 .child(div().text_xs().text_color(p.faint).child(clock(time_of(m))))))
                             .child(div().text_sm().text_color(p.text).child(m["body"].as_str().unwrap_or("").to_string()))
                     })).into_any_element(),
@@ -196,8 +203,10 @@ impl Render for Chat {
                     Remote::Failed(e) => ui::muted(e.clone(), cx).into_any_element(),
                 };
                 let name = title.unwrap_or_else(|| "Conversation".into());
-                ui::card(cx).flex_1().h_full().gap_3()
-                    .child(div().text_lg().font_weight(FontWeight::SEMIBOLD).child(name))
+                ui::card_hot(cx).flex_1().h_full().gap_3()
+                    .child(h_flex().gap_2().items_center().pb_2().border_b_1().border_color(p.line)
+                        .child(div().w(px(3.)).h(px(22.)).bg(p.accent))
+                        .child(ui::title(name, px(28.)).text_color(p.text)))
                     .child(div().id("chat-history").flex_1().overflow_y_scroll().track_scroll(&self.scroll).child(history))
                     .child(h_flex().gap_2()
                         .child(div().flex_1().child(Input::new(&self.input)))
@@ -208,7 +217,9 @@ impl Render for Chat {
 
         ui::page_col("Chat", None, None, cx).size_full()
             .child(h_flex().flex_1().min_h_0().gap_4().items_start()
-                .child(div().id("convs").w(px(260.)).h_full().overflow_y_scroll().child(side))
+                .child(v_flex().w(px(260.)).h_full().gap_2()
+                    .child(div().px_1().child(ui::label("Conversations", cx)))
+                    .child(div().id("convs").flex_1().min_h_0().overflow_y_scroll().child(side)))
                 .child(div().flex_1().h_full().flex().child(main)))
     }
 }
