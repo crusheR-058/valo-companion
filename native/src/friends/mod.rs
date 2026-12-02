@@ -232,13 +232,6 @@ impl Friends {
     }
 }
 
-/// Section heading for a list: a small status dot tinted `color`, then the bold name.
-pub(crate) fn section(text: &str, color: Hsla, cx: &App) -> Div {
-    h_flex().gap_2().items_center()
-        .child(ui::dot(color))
-        .child(div().font_weight(FontWeight::BOLD).text_size(px(15.)).text_color(pal(cx).text).child(text.to_string()))
-}
-
 /// Round initial with a status dot on its corner.
 fn avatar(name: &str, color: Hsla, cx: &App) -> Div {
     let p = pal(cx);
