@@ -5,7 +5,6 @@ use reqwest::Method;
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
-    path::PathBuf,
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
@@ -239,10 +238,6 @@ impl Api {
     pub async fn account_xp(&self) -> R { self.r().call(Pd, GET, "/account-xp/v1/players/{puuid}", None).await }
     pub async fn item_upgrades(&self) -> R { self.r().call(Pd, GET, "/contract-definitions/v3/item-upgrades", None).await }
     pub async fn content(&self) -> R { self.r().call(Shared, GET, "/content-service/v3/content", None).await }
-    pub async fn leaderboard(&self, season_id: String, start: u32, size: u32) -> R {
-        let region = self.r().auth().await?.region;
-        self.r().call(Pd, GET, &format!("/mmr/v1/leaderboards/affinity/{region}/queue/competitive/season/{season_id}?startIndex={start}&size={size}"), None).await
-    }
 }
 
 /// Match ids are UUIDs; anything else must never reach the file system.
@@ -292,7 +287,6 @@ pub fn rank_of(mmr: &Value) -> (i64, i64, i64) {
     (u["TierAfterUpdate"].as_i64().unwrap_or(0), u["RankedRatingAfterUpdate"].as_i64().unwrap_or(0), peak)
 }
 
-pub fn cache_path(name: &str) -> PathBuf { crate::paths::cache_dir().join(name) }
 
 #[cfg(test)]
 mod tests {

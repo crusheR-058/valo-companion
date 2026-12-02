@@ -37,7 +37,6 @@ pub struct Content {
     pub bundles: Table,
     pub seasons: Table,
     pub contracts: Table,
-    pub gamemodes: Table,
 }
 
 impl Content {
@@ -97,7 +96,6 @@ impl Content {
             bundles: Table::new(get("bundles"), "uuid"),
             seasons: Table::new(get("seasons"), "uuid"),
             contracts: Table::new(get("contracts"), "uuid"),
-            gamemodes: Table::new(get("gamemodes"), "uuid"),
         }
     }
 }
@@ -120,7 +118,7 @@ pub fn content(cx: &App) -> Arc<Content> {
 const LISTS: &[(&str, &str)] = &[
     ("agents", "agents?isPlayableCharacter=true"), ("maps", "maps"), ("competitivetiers", "competitivetiers"),
     ("weapons", "weapons"), ("buddies", "buddies"), ("playercards", "playercards"), ("playertitles", "playertitles"),
-    ("sprays", "sprays"), ("bundles", "bundles"), ("seasons", "seasons"), ("contracts", "contracts"), ("gamemodes", "gamemodes"),
+    ("sprays", "sprays"), ("bundles", "bundles"), ("seasons", "seasons"), ("contracts", "contracts"),
 ];
 
 /// Loads the disk copy at once (if any), then refreshes from the network.

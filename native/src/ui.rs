@@ -188,10 +188,3 @@ mod tests {
     }
 }
 
-/// Placeholder page for features not built yet.
-pub struct Todo(pub &'static str);
-impl Render for Todo {
-    fn render(&mut self, _w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        page_col(self.0, Some("Coming soon".into()), None, cx)
-    }
-}
